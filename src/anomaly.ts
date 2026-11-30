@@ -808,40 +808,6 @@ const getStats = async (
     : emptyStats(bucket);
 };
 
-const getOrInitStats = async (
-  projectId: string,
-  eventName: string,
-  type: string,
-  bucket: string,
-): Promise<Stats> => {
-  const row = await readStatsRow(projectId, eventName, type);
-  if (row) {
-    return {
-      mean: Number(row.mean),
-      m2: Number(row.m2),
-      n: Number(row.n),
-      lastBucket: String(row.last_bucket || bucket),
-    };
-  }
-  const initial = emptyStats(bucket);
-  await getTurso().execute({
-    sql:
-      `INSERT INTO stats (project_id, event_name, type, mean, m2, n, last_bucket)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (project_id, event_name, type) DO NOTHING;`,
-    args: [
-      projectId,
-      eventName,
-      type,
-      initial.mean,
-      initial.m2,
-      initial.n,
-      initial.lastBucket,
-    ],
-  });
-  return initial;
-};
-
 const saveStats = (
   projectId: string,
   eventName: string,
@@ -876,40 +842,6 @@ const saveStatsIfChanged = (
   value === 0 && isSettledZeroStats(prev)
     ? Promise.resolve()
     : saveStats(projectId, eventName, type, next);
-
-const incrementCount = async (
-  projectId: string,
-  eventName: string,
-  bucket: string,
-): Promise<number> => {
-  const res = await getTurso().execute({
-    sql: `INSERT INTO counts (project_id, event_name, bucket, count, created_at)
-          VALUES (?, ?, ?, 1, ?)
-          ON CONFLICT (project_id, event_name, bucket)
-          DO UPDATE SET count = count + 1
-          RETURNING count;`,
-    args: [projectId, eventName, bucket, Date.now()],
-  });
-  return Number(res.rows[0].count);
-};
-
-const incrementUserCount = async (
-  projectId: string,
-  eventName: string,
-  bucket: string,
-  userId: string,
-): Promise<number> => {
-  const res = await getTurso().execute({
-    sql:
-      `INSERT INTO user_counts (project_id, event_name, bucket, user_id, count, created_at)
-          VALUES (?, ?, ?, ?, 1, ?)
-          ON CONFLICT (project_id, event_name, bucket, user_id)
-          DO UPDATE SET count = count + 1
-          RETURNING count;`,
-    args: [projectId, eventName, bucket, userId, Date.now()],
-  });
-  return Number(res.rows[0].count);
-};
 
 export const updateMaxUserCount = (
   projectId: string,
@@ -951,30 +883,6 @@ const getMaxUserCount = async (
     args: [projectId, eventName, bucket],
   });
   return res.rows[0] ? Number(res.rows[0].count) : 0;
-};
-
-const checkUserSpike = async (
-  projectId: string,
-  eventName: string,
-  bucket: string,
-  userId: string,
-  userCount: number,
-): Promise<Anomaly | null> => {
-  const perUserStats = await getStats(
-    projectId,
-    eventName,
-    "perUser",
-    bucket,
-  );
-  return detectAnomaly(
-    perUserStats,
-    userCount,
-    projectId,
-    eventName,
-    "userSpike",
-    bucket,
-    userId,
-  );
 };
 
 const getEventHistoryUpTo = async (
@@ -1132,55 +1040,87 @@ const shouldCheckLiveBucketSpikes = (
     ? currentCount >= minColdStartCount
     : currentCount > stats.mean);
 
-const trackLiveBucketSpikes = async (
-  stats: Stats,
+const initTotalStats = async (
   projectId: string,
   eventName: string,
   bucket: string,
-  currentCount: number,
-): Promise<Anomaly[]> => {
-  if (!shouldCheckLiveBucketSpikes(stats, currentCount)) return [];
-  const hourStats = await getStats(
-    projectId,
-    eventName,
-    `byHour:${parseInt(bucket.slice(-2), 10)}`,
-    bucket,
-  );
-  const spikes = detectLiveBucketSpikes(
-    stats,
-    hourStats,
-    currentCount,
-    projectId,
-    eventName,
-    bucket,
-  );
-  return empty(spikes) ? [] : storeAndFilter(spikes);
+): Promise<Stats> => {
+  const initial = emptyStats(bucket);
+  await getTurso().execute({
+    sql:
+      `INSERT INTO stats (project_id, event_name, type, mean, m2, n, last_bucket)
+          VALUES (?, ?, 'total', ?, ?, ?, ?)
+          ON CONFLICT (project_id, event_name, type) DO NOTHING;`,
+    args: [
+      projectId,
+      eventName,
+      initial.mean,
+      initial.m2,
+      initial.n,
+      initial.lastBucket,
+    ],
+  });
+  return initial;
 };
 
-const trackUserSpike = async (
+const recordEventBatch = (
   projectId: string,
   eventName: string,
   bucket: string,
-  userId: string,
-): Promise<Anomaly[]> => {
-  const userCount = await incrementUserCount(
-    projectId,
-    eventName,
-    bucket,
-    userId,
+  hourKey: string,
+  userId?: string,
+) => {
+  const now = Date.now();
+  return getTurso().batch(
+    [
+      {
+        sql:
+          `INSERT INTO counts (project_id, event_name, bucket, count, created_at)
+              VALUES (?, ?, ?, 1, ?)
+              ON CONFLICT (project_id, event_name, bucket)
+              DO UPDATE SET count = count + 1
+              RETURNING count;`,
+        args: [projectId, eventName, bucket, now],
+      },
+      {
+        sql: `SELECT type, mean, m2, n, last_bucket FROM stats
+              WHERE project_id = ? AND event_name = ? AND type IN ('total', 'perUser', ?);`,
+        args: [projectId, eventName, hourKey],
+      },
+      ...(userId
+        ? [
+          {
+            sql:
+              `INSERT INTO user_counts (project_id, event_name, bucket, user_id, count, created_at)
+                  VALUES (?, ?, ?, ?, 1, ?)
+                  ON CONFLICT (project_id, event_name, bucket, user_id)
+                  DO UPDATE SET count = count + 1
+                  RETURNING count;`,
+            args: [projectId, eventName, bucket, userId, now],
+          },
+          {
+            sql:
+              `INSERT INTO max_user_counts (project_id, event_name, bucket, count, created_at)
+                  VALUES (?, ?, ?, (SELECT count FROM user_counts WHERE project_id = ? AND event_name = ? AND bucket = ? AND user_id = ?), ?)
+                  ON CONFLICT (project_id, event_name, bucket)
+                  DO UPDATE SET count = excluded.count
+                  WHERE excluded.count > max_user_counts.count;`,
+            args: [
+              projectId,
+              eventName,
+              bucket,
+              projectId,
+              eventName,
+              bucket,
+              userId,
+              now,
+            ],
+          },
+        ]
+        : []),
+    ],
+    "write",
   );
-
-  await updateMaxUserCount(projectId, eventName, bucket, userCount);
-
-  const userSpikeAnomaly = await checkUserSpike(
-    projectId,
-    eventName,
-    bucket,
-    userId,
-    userCount,
-  );
-
-  return userSpikeAnomaly ? storeAndFilter([userSpikeAnomaly]) : [];
 };
 
 export const recordEvent = async (
@@ -1189,44 +1129,83 @@ export const recordEvent = async (
   userId?: string,
 ): Promise<Anomaly[]> => {
   const bucket = getHourBucket();
-
-  const currentCount = await incrementCount(projectId, eventName, bucket);
-
-  const totalStats = await getOrInitStats(
+  const hourKey = `byHour:${parseInt(bucket.slice(-2), 10)}`;
+  const [countRes, statsRes, userCountRes] = await recordEventBatch(
     projectId,
     eventName,
-    "total",
     bucket,
+    hourKey,
+    userId,
   );
+  const currentCount = Number(countRes.rows[0].count);
+  const statsByType = new Map<string, Stats>(
+    statsRes.rows.map((row) => [
+      String(row.type),
+      {
+        mean: Number(row.mean),
+        m2: Number(row.m2),
+        n: Number(row.n),
+        lastBucket: String(row.last_bucket || bucket),
+      },
+    ]),
+  );
+  const totalStats = statsByType.get("total") ??
+    await initTotalStats(projectId, eventName, bucket);
 
-  const { anomalies: bucketAnomalies, stats: activeStats } =
-    totalStats.lastBucket === bucket
-      ? { anomalies: [], stats: totalStats }
-      : await handleBucketTransitionWithStats(
-        totalStats,
-        projectId,
-        eventName,
-        bucket,
-      );
-
-  const [newUserSpike, liveBucketSpikes] = await Promise.all([
-    userId
-      ? trackUserSpike(projectId, eventName, bucket, userId)
-      : Promise.resolve([]),
-    trackLiveBucketSpikes(
-      activeStats,
+  const transitioned = totalStats.lastBucket !== bucket;
+  const { anomalies: bucketAnomalies, stats: activeStats } = transitioned
+    ? await handleBucketTransitionWithStats(
+      totalStats,
       projectId,
       eventName,
       bucket,
-      currentCount,
-    ),
-  ]);
+    )
+    : { anomalies: [], stats: totalStats };
 
-  [...newUserSpike, ...liveBucketSpikes].forEach((a) =>
+  const userCount = userId && userCountRes
+    ? Number(userCountRes.rows[0].count)
+    : 0;
+  const userSpikeCandidate = userId
+    ? detectAnomaly(
+      transitioned
+        ? await getStats(projectId, eventName, "perUser", bucket)
+        : (statsByType.get("perUser") ?? emptyStats(bucket)),
+      userCount,
+      projectId,
+      eventName,
+      "userSpike",
+      bucket,
+      userId,
+    )
+    : null;
+  const liveSpikeCandidates = shouldCheckLiveBucketSpikes(
+      activeStats,
+      currentCount,
+    )
+    ? detectLiveBucketSpikes(
+      activeStats,
+      transitioned
+        ? await getStats(projectId, eventName, hourKey, bucket)
+        : (statsByType.get(hourKey) ?? emptyStats(bucket)),
+      currentCount,
+      projectId,
+      eventName,
+      bucket,
+    )
+    : [];
+  const liveCandidates = [
+    ...(userSpikeCandidate ? [userSpikeCandidate] : []),
+    ...liveSpikeCandidates,
+  ];
+  const newLiveAnomalies = empty(liveCandidates)
+    ? []
+    : await storeAndFilter(liveCandidates);
+
+  newLiveAnomalies.forEach((a) =>
     console.warn("ANOMALY DETECTED:", JSON.stringify(a))
   );
 
-  return [...newUserSpike, ...liveBucketSpikes, ...bucketAnomalies];
+  return [...newLiveAnomalies, ...bucketAnomalies];
 };
 
 export const getEventCounts = async (

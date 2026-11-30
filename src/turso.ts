@@ -1,16 +1,69 @@
-import { createClient } from "@libsql/client/web";
+import { type Client, createClient } from "@libsql/client/web";
+import { context } from "@uri/inject";
+
+export const tursoRequestTimeoutMs = 10_000;
+
+export const {
+  inject: injectTursoFetch,
+  access: tursoFetch,
+} = context(
+  (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+    fetch(input, init),
+);
+
+export const {
+  inject: injectTursoTimeoutMs,
+  access: tursoTimeoutMs,
+} = context(() => tursoRequestTimeoutMs);
+
+const boundedTursoFetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> => {
+  const timeoutMs = tursoTimeoutMs();
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () =>
+      controller.abort(
+        new DOMException(
+          `Turso request timeout after ${timeoutMs}ms`,
+          "TimeoutError",
+        ),
+      ),
+    timeoutMs,
+  );
+  const callerSignal = init?.signal ??
+    (input instanceof Request ? input.signal : undefined);
+  const signal = callerSignal
+    ? AbortSignal.any([callerSignal, controller.signal])
+    : controller.signal;
+  return tursoFetch(input, { ...(init ?? {}), signal }).finally(() =>
+    clearTimeout(timer)
+  );
+};
 
 const formatTursoUrl = (url: string) =>
   url.replace(/^turso:\/\//, "https://").replace(/^libsql:\/\//, "https://");
 
-const createTursoClient = () =>
+export const createTursoClient = (): Client =>
   createClient({
     url: formatTursoUrl(Deno.env.get("TURSO_DATABASE_URL") ?? ""),
     authToken: Deno.env.get("TURSO_AUTH_TOKEN") ?? "",
+    fetch: boundedTursoFetch,
   });
 
-let _turso: ReturnType<typeof createTursoClient> | null = null;
-export const getTurso = () => _turso ??= createTursoClient();
+const {
+  inject: injectTursoClient,
+  access: scopedTursoClient,
+} = context((): Client | null => null);
+
+export const withScopedTurso = <T>(fn: () => Promise<T>): Promise<T> => {
+  const client = createTursoClient();
+  return injectTursoClient(() => client)(fn)().finally(() => client.close());
+};
+
+export const getTurso = (): Client =>
+  scopedTursoClient() ?? createTursoClient();
 
 export const initTursoSchema = () =>
   getTurso().batch([

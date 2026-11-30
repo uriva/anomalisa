@@ -3,14 +3,21 @@ const ogImageUrl = () =>
 
 const readOgImage = () => Deno.readFile(ogImageUrl());
 
-let ogImagePromise: Promise<Uint8Array<ArrayBuffer>> | null = null;
+const ogImageCacheKey = "og";
+const ogImageCache = new Map<string, Uint8Array<ArrayBuffer>>();
 
-export const ogImageResponse = async () => {
-  const image = await (ogImagePromise ??= readOgImage());
-  return new Response(image, {
+const getOgImage = async (): Promise<Uint8Array<ArrayBuffer>> => {
+  const cached = ogImageCache.get(ogImageCacheKey);
+  if (cached) return cached;
+  const image = await readOgImage();
+  ogImageCache.set(ogImageCacheKey, image);
+  return image;
+};
+
+export const ogImageResponse = async () =>
+  new Response(await getOgImage(), {
     headers: {
       "Cache-Control": "public, max-age=86400",
       "Content-Type": "image/png",
     },
   });
-};

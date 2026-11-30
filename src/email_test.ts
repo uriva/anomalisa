@@ -5,25 +5,19 @@ import {
   anomaliesText,
   batchSubject,
   formatBucket,
+  injectEmailFetch,
   sendAdminNotification,
   sendAnomalyAlerts,
 } from "./email.ts";
 import { getTurso } from "./turso.ts";
 
 const mockFetch = (
-  _input: string | Request | URL,
+  _input: string,
   _init?: RequestInit,
 ): Promise<Response> => Promise.resolve(new Response("OK", { status: 200 }));
 
-const withMockFetch = async <T>(fn: () => Promise<T>): Promise<T> => {
-  const original = globalThis.fetch;
-  globalThis.fetch = mockFetch as typeof fetch;
-  try {
-    return await fn();
-  } finally {
-    globalThis.fetch = original;
-  }
-};
+const withMockFetch = <T>(fn: () => Promise<T>): Promise<T> =>
+  injectEmailFetch(mockFetch)(fn)();
 
 const clearEmailCounts = async () => {
   await getTurso().execute("DELETE FROM email_rate_limits;");
@@ -280,60 +274,59 @@ Deno.test({
 
 Deno.test("sendAdminNotification sends email to uri.valevski@gmail.com", async () => {
   const captured: { to?: string[]; subject?: string } = {};
-  const original = globalThis.fetch;
   const originalKey = Deno.env.get("AGENTMAIL_API_KEY");
   Deno.env.set("AGENTMAIL_API_KEY", "test-key");
 
-  globalThis.fetch = ((_input: string | Request | URL, init?: RequestInit) => {
-    Object.assign(captured, JSON.parse(init?.body ? String(init.body) : "{}"));
-    return Promise.resolve(new Response("OK", { status: 200 }));
-  }) as typeof fetch;
-
   try {
-    await sendAdminNotification({
-      subject: "Test Notification",
-      html: "<p>Hello</p>",
-      text: "Hello",
-    });
+    await injectEmailFetch((_input: string, init?: RequestInit) => {
+      Object.assign(
+        captured,
+        JSON.parse(init?.body ? String(init.body) : "{}"),
+      );
+      return Promise.resolve(new Response("OK", { status: 200 }));
+    })(() =>
+      sendAdminNotification({
+        subject: "Test Notification",
+        html: "<p>Hello</p>",
+        text: "Hello",
+      })
+    )();
     assertEquals(captured.to, ["uri.valevski@gmail.com"]);
     assertEquals(captured.subject, "Test Notification");
   } finally {
-    globalThis.fetch = original;
     if (originalKey) Deno.env.set("AGENTMAIL_API_KEY", originalKey);
     else Deno.env.delete("AGENTMAIL_API_KEY");
   }
 });
 
 Deno.test("sendAnomalyAlerts sends email via AgentMail", async () => {
-  let capturedUrl = "";
-  let capturedAuth = "";
+  const state = { url: "", auth: "" };
   const capturedBody: {
     to?: string[];
     subject?: string;
     html?: string;
     text?: string;
   } = {};
-  const original = globalThis.fetch;
   const originalKey = Deno.env.get("AGENTMAIL_API_KEY");
   Deno.env.set("AGENTMAIL_API_KEY", "test-key");
 
-  globalThis.fetch = ((input: string | Request | URL, init?: RequestInit) => {
-    capturedUrl = String(input);
-    capturedAuth = new Headers(init?.headers).get("authorization") ?? "";
-    Object.assign(
-      capturedBody,
-      JSON.parse(init?.body ? String(init.body) : "{}"),
-    );
-    return Promise.resolve(new Response("OK", { status: 200 }));
-  }) as typeof fetch;
-
   try {
-    await sendAnomalyAlerts("user@example.com", "myproject", [singleAnomaly]);
+    await injectEmailFetch((input: string, init?: RequestInit) => {
+      state.url = input;
+      state.auth = new Headers(init?.headers).get("authorization") ?? "";
+      Object.assign(
+        capturedBody,
+        JSON.parse(init?.body ? String(init.body) : "{}"),
+      );
+      return Promise.resolve(new Response("OK", { status: 200 }));
+    })(() =>
+      sendAnomalyAlerts("user@example.com", "myproject", [singleAnomaly])
+    )();
     assertEquals(
-      capturedUrl,
+      state.url,
       "https://api.theagentmail.net/v1/accounts/12dece4a-771d-4bbf-b374-8bc2d8870c7b/messages",
     );
-    assertEquals(capturedAuth, "Bearer test-key");
+    assertEquals(state.auth, "Bearer test-key");
     assertEquals(capturedBody.to, ["user@example.com"]);
     assertEquals(capturedBody.subject, "[myproject] Total Count: login");
     assertStringIncludes(capturedBody.html ?? "", "Good alert");
@@ -344,7 +337,6 @@ Deno.test("sendAnomalyAlerts sends email via AgentMail", async () => {
     assertStringIncludes(capturedBody.text ?? "", "/feedback?token=");
     assertStringIncludes(capturedBody.text ?? "", "/investigate?token=");
   } finally {
-    globalThis.fetch = original;
     if (originalKey) Deno.env.set("AGENTMAIL_API_KEY", originalKey);
     else Deno.env.delete("AGENTMAIL_API_KEY");
   }

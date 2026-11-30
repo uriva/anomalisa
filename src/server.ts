@@ -46,7 +46,7 @@ import {
   defaultPosthogHost,
   defaultPosthogKey,
 } from "./analytics.ts";
-import { initTursoSchema } from "./turso.ts";
+import { initTursoSchema, withScopedTurso } from "./turso.ts";
 import { sendWebhook } from "./webhook.ts";
 import { handleFeedback } from "./feedback.ts";
 import { handleProjectGithubRequest } from "./github.ts";
@@ -213,29 +213,30 @@ const readWebFile = (name: string) =>
       : `../web/${name}`,
   );
 
-let _htmlCachePromise:
-  | Promise<
-    {
-      landingHtml: string;
-      appHtml: string;
-      docsHtml: string;
-      privacyHtml: string;
-      termsHtml: string;
-    }
-  >
-  | null = null;
-const getHtml = () =>
-  _htmlCachePromise ??= Promise.all(
-    ["index.html", "app.html", "docs.html", "privacy.html", "terms.html"].map(
-      readWebFile,
-    ),
-  ).then(([landingHtml, appHtml, docsHtml, privacyHtml, termsHtml]) => ({
-    landingHtml,
-    appHtml,
-    docsHtml,
-    privacyHtml,
-    termsHtml,
-  }));
+type HtmlPages = {
+  landingHtml: string;
+  appHtml: string;
+  docsHtml: string;
+  privacyHtml: string;
+  termsHtml: string;
+};
+
+const htmlCacheKey = "pages";
+const htmlCache = new Map<string, HtmlPages>();
+
+const getHtml = async (): Promise<HtmlPages> => {
+  const cached = htmlCache.get(htmlCacheKey);
+  if (cached) return cached;
+  const [landingHtml, appHtml, docsHtml, privacyHtml, termsHtml] = await Promise
+    .all(
+      ["index.html", "app.html", "docs.html", "privacy.html", "terms.html"].map(
+        readWebFile,
+      ),
+    );
+  const pages = { landingHtml, appHtml, docsHtml, privacyHtml, termsHtml };
+  htmlCache.set(htmlCacheKey, pages);
+  return pages;
+};
 
 const jsonResponse = (data: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -511,7 +512,7 @@ const handleHead = async (req: Request, url: URL) => {
   return new Response(null, { status, headers });
 };
 
-export const httpHandler = async (req: Request) => {
+const handleHttpRequest = async (req: Request) => {
   const url = new URL(req.url);
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -522,66 +523,73 @@ export const httpHandler = async (req: Request) => {
   return new Response(null, { status: 405, headers: corsHeaders });
 };
 
-export const checkEmptyBucketsCron = async () => {
-  const anomaliesByProject = await checkAllEmptyBuckets();
-  for (const [projectId, anomalies] of Object.entries(anomaliesByProject)) {
-    await notifyAnomalies(projectId, anomalies);
-  }
-};
+export const httpHandler = (req: Request) =>
+  withScopedTurso(() => handleHttpRequest(req));
 
-export const drainOutgoingAlertsCron = async () => {
-  const byProject = await drainOutgoingAlerts();
-  for (const [projectId, anomalies] of Object.entries(byProject)) {
-    try {
-      const project = await lookupProjectById(projectId);
-      if (project) {
-        const [counts, maxUserCounts, plan] = await Promise.all([
-          getEventCounts(projectId).catch(() => undefined),
-          getMaxUserCounts(projectId).catch(() => undefined),
-          resolveEffectivePlan(project.owner.id, project.owner.email).catch(
-            () => "free" as const,
-          ),
-        ]);
-        const isPro = plan === "pro";
-        const alertSettings = isPro
-          ? await getProjectAlertSettings(projectId).catch(() => ({
-            alertEmails: [],
-            webhookSecret: "",
-          }))
-          : { alertEmails: [], webhookSecret: "" };
-        await sendAnomalyAlerts(
-          project.owner.email,
-          project.name,
-          anomalies,
-          counts,
-          maxUserCounts,
-          {
-            extraEmails: alertSettings.alertEmails,
-            enableAutoGithubIssues: isPro,
-          },
-        ).catch(logError("send anomaly email"));
-        if (project.webhookUrl) {
-          const webhookUrl = project.webhookUrl;
-          const webhookOptions = isPro && alertSettings.webhookSecret
-            ? { secret: alertSettings.webhookSecret }
-            : undefined;
-          await Promise.all(
-            anomalies.map((a) =>
-              sendWebhook(webhookUrl, a, webhookOptions).catch(
-                logError("send webhook"),
-              )
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      console.error(`Failed to drain alerts for ${projectId}:`, e);
+export const checkEmptyBucketsCron = () =>
+  withScopedTurso(async () => {
+    const anomaliesByProject = await checkAllEmptyBuckets();
+    for (const [projectId, anomalies] of Object.entries(anomaliesByProject)) {
+      await notifyAnomalies(projectId, anomalies);
     }
-  }
-};
+  });
+
+export const drainOutgoingAlertsCron = () =>
+  withScopedTurso(async () => {
+    const byProject = await drainOutgoingAlerts();
+    for (const [projectId, anomalies] of Object.entries(byProject)) {
+      try {
+        const project = await lookupProjectById(projectId);
+        if (project) {
+          const [counts, maxUserCounts, plan] = await Promise.all([
+            getEventCounts(projectId).catch(() => undefined),
+            getMaxUserCounts(projectId).catch(() => undefined),
+            resolveEffectivePlan(project.owner.id, project.owner.email).catch(
+              () => "free" as const,
+            ),
+          ]);
+          const isPro = plan === "pro";
+          const alertSettings = isPro
+            ? await getProjectAlertSettings(projectId).catch(() => ({
+              alertEmails: [],
+              webhookSecret: "",
+            }))
+            : { alertEmails: [], webhookSecret: "" };
+          await sendAnomalyAlerts(
+            project.owner.email,
+            project.name,
+            anomalies,
+            counts,
+            maxUserCounts,
+            {
+              extraEmails: alertSettings.alertEmails,
+              enableAutoGithubIssues: isPro,
+            },
+          ).catch(logError("send anomaly email"));
+          if (project.webhookUrl) {
+            const webhookUrl = project.webhookUrl;
+            const webhookOptions = isPro && alertSettings.webhookSecret
+              ? { secret: alertSettings.webhookSecret }
+              : undefined;
+            await Promise.all(
+              anomalies.map((a) =>
+                sendWebhook(webhookUrl, a, webhookOptions).catch(
+                  logError("send webhook"),
+                )
+              ),
+            );
+          }
+        }
+      } catch (e) {
+        console.error(`Failed to drain alerts for ${projectId}:`, e);
+      }
+    }
+  });
 
 export const cleanExpiredDataCron = () =>
-  cleanExpiredData().catch(logError("clean expired data"));
+  withScopedTurso(() =>
+    cleanExpiredData().catch(logError("clean expired data"))
+  );
 
 if (import.meta.main) {
   initTursoSchema().catch(logError("init turso schema"));

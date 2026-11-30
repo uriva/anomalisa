@@ -2,18 +2,29 @@ import type { Anomaly, Metric } from "./src/types.ts";
 import { withRetry } from "./src/retry.ts";
 
 const serverUrl = "https://anomalisa.uriv.me";
+const clientRequestTimeoutMs = 5_000;
 
 const postJson = async <input, output>(params: input): Promise<output> => {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () =>
+      controller.abort(
+        new DOMException(
+          `Anomalisa request timeout after ${clientRequestTimeoutMs}ms`,
+          "TimeoutError",
+        ),
+      ),
+    clientRequestTimeoutMs,
+  );
   const response = await fetch(serverUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
-  });
-  return response.status === 200
-    ? response.json()
-    : Promise.reject(
-      new Error(`HTTP ${response.status}: ${await response.text()}`),
-    );
+    signal: controller.signal,
+  }).finally(() => clearTimeout(timer));
+  return response.status === 200 ? response.json() : Promise.reject(
+    new Error(`HTTP ${response.status}: ${await response.text()}`),
+  );
 };
 
 const client = <input, output>(params: input): Promise<output> =>

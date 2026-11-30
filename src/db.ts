@@ -21,6 +21,8 @@ export type InstantClientConfig = {
   websocketURI?: string;
 };
 
+const instantDbRequestTimeoutMs = 10_000;
+
 export type InstantClientEnv = {
   appId?: string;
   apiUri?: string;
@@ -91,7 +93,7 @@ export const renderAppHtml = (
     () => serializeInlineJson(config),
   );
 
-const createDb = () =>
+const getDb = () =>
   init({
     ...resolveInstantAdminConfig({
       appId: Deno.env.get("INSTANTDB_APP_ID"),
@@ -100,9 +102,6 @@ const createDb = () =>
     }),
     schema,
   });
-
-let _db: ReturnType<typeof createDb> | null = null;
-const getDb = () => _db ??= createDb();
 
 const verifyInstantToken = async (
   token: string,
@@ -170,9 +169,23 @@ const parseProject = (
 const queryProject = async (
   where: { token: string } | { id: string },
 ): Promise<ProjectWithOwner | null> => {
-  const { projects } = await getDb().query({
-    projects: { $: { where }, owner: {} },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () =>
+      controller.abort(
+        new DOMException(
+          `InstantDB query timeout after ${instantDbRequestTimeoutMs}ms`,
+          "TimeoutError",
+        ),
+      ),
+    instantDbRequestTimeoutMs,
+  );
+  const { projects } = await getDb()
+    .query(
+      { projects: { $: { where }, owner: {} } },
+      { fetchOpts: { signal: controller.signal } },
+    )
+    .finally(() => clearTimeout(timer));
   const project = projects?.[0];
   if (!project?.owner) return null;
   const parsed = parseProject(project);

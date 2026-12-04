@@ -1,7 +1,13 @@
-import { empty, join, map, nonempty, pipe } from "gamla";
+import { empty, filter, join, map, nonempty, pipe } from "gamla";
 import { z } from "zod/v4";
-import type { Anomaly } from "./anomaly.ts";
-import { formatBucket, metricLabel } from "./format.ts";
+import { type Anomaly, maxFiniteZScore, stdDev } from "./anomaly.ts";
+import {
+  type BucketCount,
+  formatBucket,
+  hourlySparkWindow,
+  metricLabel,
+  sparkText,
+} from "./format.ts";
 import {
   type AlertFeedbackRecord,
   getAlertFeedback,
@@ -66,15 +72,282 @@ export const parseHistory = (raw: string) => {
   };
 };
 
-const anomalyLine = (anomaly: Anomaly) =>
-  `- ${
-    metricLabel(anomaly.metric)
-  }: expected ${anomaly.expected}, actual ${anomaly.actual}, z-score ${anomaly.zScore}${
-    anomaly.userId ? `, user ${anomaly.userId}` : ""
-  }${anomaly.trend ? `, trend: ${anomaly.trend}` : ""}`;
+const statRowSchema = z.object({
+  type: z.string(),
+  mean: z.number(),
+  m2: z.number(),
+  n: z.number(),
+  lastBucket: z.string(),
+});
+
+type StatRow = z.infer<typeof statRowSchema>;
+
+type SignalRow = {
+  label: string;
+  actual: number;
+  expected: number;
+  zScore: number;
+  userId?: string;
+  trend?: string;
+};
+
+const parseStats = (raw: string | null): StatRow[] => {
+  if (!raw) return [];
+  const parsed = z.array(statRowSchema).safeParse(parseJsonSafe(raw));
+  return parsed.success ? parsed.data : [];
+};
+
+const inlineCode = (text: string): string => {
+  const flat = text.replace(/\r?\n/g, " ");
+  if (!flat.includes("`")) return `\`${flat}\``;
+  const pad = flat.startsWith("`") || flat.endsWith("`") ? " " : "";
+  return `\`\`${pad}${flat}${pad}\`\``;
+};
+
+const escapeTablePipes = (text: string) => text.replace(/\|/g, "\\|");
+
+const formatStatNum = (x: number, decimals: number) =>
+  Math.abs(x) < 0.005 ? "0" : Number(x.toFixed(decimals)).toString();
+
+const formatZScore = (zScore: number) =>
+  zScore >= maxFiniteZScore ? "∞" : String(zScore);
+
+const formatChange = (actual: number, expected: number): string => {
+  if (actual >= expected) {
+    if (expected <= 0) return `+${actual}`;
+    const ratio = actual / expected;
+    return ratio >= 10
+      ? `${Math.round(ratio)}×`
+      : ratio >= 2
+      ? `${Number(ratio.toFixed(1))}×`
+      : `+${Math.round((ratio - 1) * 100)}%`;
+  }
+  return expected <= 0
+    ? `${actual - expected}`
+    : `${Math.round(((actual - expected) / expected) * 100)}%`;
+};
+
+const anomalyKindLabel = ({
+  metric,
+  actual,
+  expected,
+}: Pick<AlertFeedbackRecord, "metric" | "actual" | "expected">): string =>
+  actual < expected ? "Drop" : metric === "userSpike" ? "User spike" : "Spike";
+
+const metricDisplay = (metric: string) =>
+  metric === "totalCount" ||
+    metric === "userSpike" ||
+    metric === "percentageSpike" ||
+    metric === "percentageDrop"
+    ? metricLabel(metric)
+    : metric;
+
+const toSignals = (
+  record: AlertFeedbackRecord,
+  anomalies: Anomaly[],
+): SignalRow[] =>
+  empty(anomalies)
+    ? [{
+      label: metricDisplay(record.metric),
+      actual: record.actual,
+      expected: record.expected,
+      zScore: record.zScore,
+      ...(record.userId !== "_" ? { userId: record.userId } : {}),
+    }]
+    : map((a: Anomaly): SignalRow => ({
+      label: metricLabel(a.metric),
+      actual: a.actual,
+      expected: a.expected,
+      zScore: a.zScore,
+      ...(a.userId ? { userId: a.userId } : {}),
+      ...(a.trend ? { trend: a.trend } : {}),
+    }))(anomalies);
+
+const renderLeadSummary = (record: AlertFeedbackRecord): string =>
+  `**${anomalyKindLabel(record)}** in ${
+    inlineCode(record.eventName)
+  } during **${
+    formatBucket(record.bucket)
+  }** — **${record.actual}** vs **${record.expected}** expected (**${
+    formatChange(record.actual, record.expected)
+  }**, z-score ${inlineCode(formatZScore(record.zScore))})${
+    record.userId !== "_" ? ` for user ${inlineCode(record.userId)}` : ""
+  }.`;
+
+const renderTrends = (signals: SignalRow[]): string => {
+  const trends = [
+    ...new Set(
+      signals.map(({ trend }) => trend).filter((t): t is string => Boolean(t)),
+    ),
+  ];
+  return empty(trends) ? "" : trends.map((t) => `> ${t}`).join("\n");
+};
+
+const renderSignalRow =
+  (hasUser: boolean) =>
+  ({ label, actual, expected, zScore, userId }: SignalRow): string => {
+    const dir = actual < expected ? "▼ Drop" : "▲ Spike";
+    const base = `| ${
+      escapeTablePipes(label)
+    } | ${dir} | **${actual}** | ${expected} | ${
+      formatChange(actual, expected)
+    } | ${inlineCode(formatZScore(zScore))} |`;
+    return hasUser
+      ? `${base} ${userId ? escapeTablePipes(inlineCode(userId)) : "—"} |`
+      : base;
+  };
+
+const renderSignalsSection = (signals: SignalRow[]): string => {
+  const hasUser = signals.some(({ userId }) => Boolean(userId));
+  const header = hasUser
+    ? "| Signal | Direction | Actual | Expected | Change | Z-score | User |\n| --- | --- | ---: | ---: | ---: | ---: | --- |"
+    : "| Signal | Direction | Actual | Expected | Change | Z-score |\n| --- | --- | ---: | ---: | ---: | ---: |";
+  return `### Signals\n\n${header}\n${
+    pipe(map(renderSignalRow(hasUser)), join("\n"))(signals)
+  }`;
+};
+
+const renderBucketRow =
+  (anomalyBucket: string) => ({ bucket, count }: BucketCount): string =>
+    bucket === anomalyBucket
+      ? `| ${inlineCode(bucket)} ← anomaly | **${count}** |`
+      : `| ${inlineCode(bucket)} | ${count} |`;
+
+const renderRecentBucketsDetails = (
+  anomalyBucket: string,
+  buckets: BucketCount[],
+): string => {
+  const first = buckets[0].bucket;
+  const last = buckets[buckets.length - 1].bucket;
+  const rows = pipe(
+    map(renderBucketRow(anomalyBucket)),
+    join("\n"),
+  )([...buckets].reverse());
+  return `<details>\n<summary>Recent non-zero buckets (${buckets.length} ${
+    buckets.length === 1 ? "bucket" : "buckets"
+  }, ${first} – ${last})</summary>\n\n| Bucket (UTC) | Count |\n| --- | ---: |\n${rows}\n\n</details>`;
+};
+
+const joinSections = pipe(
+  filter((s: string) => s.length > 0),
+  join("\n\n"),
+);
+
+const renderRecentActivitySection = (
+  anomalyBucket: string,
+  counts: number[],
+  buckets: BucketCount[],
+): string => {
+  if (nonempty(buckets)) {
+    const { buckets: windowBuckets, counts: windowCounts, anomalyIndex } =
+      hourlySparkWindow(anomalyBucket, buckets);
+    const min = Math.min(...windowCounts);
+    const max = Math.max(...windowCounts);
+    const peakBucket = max > 0
+      ? windowBuckets[windowCounts.lastIndexOf(max)]
+      : "";
+    const sparkLine = anomalyIndex >= 0
+      ? `${
+        inlineCode(sparkText(windowCounts, anomalyIndex))
+      } · min \`${min}\` · max \`${max}\`${
+        peakBucket ? ` (peak ${inlineCode(peakBucket)})` : ""
+      }`
+      : "";
+    return joinSections([
+      "### Recent Activity (30h)",
+      sparkLine,
+      renderRecentBucketsDetails(anomalyBucket, buckets),
+    ]);
+  }
+  if (nonempty(counts)) {
+    const min = Math.min(...counts);
+    const max = Math.max(...counts);
+    return `### Recent Activity\n\n${
+      inlineCode(sparkText(counts, counts.length - 1))
+    } · min \`${min}\` · max \`${max}\``;
+  }
+  return "";
+};
+
+const statSortKey = (type: string): number =>
+  type === "total"
+    ? 0
+    : type === "perUser"
+    ? 1
+    : type.startsWith("byHour:")
+    ? 10 + Number(type.slice(7))
+    : 100;
+
+const anomalyHourKey = (bucket: string): string =>
+  bucket.length >= 13 ? `byHour:${Number(bucket.slice(11, 13))}` : "";
+
+const renderStatRow = (hourKey: string) => (row: StatRow): string => {
+  const label = row.type === hourKey
+    ? `${escapeTablePipes(inlineCode(row.type))} ← anomaly hour`
+    : escapeTablePipes(inlineCode(row.type));
+  return `| ${label} | ${formatStatNum(row.mean, 2)} | ${
+    formatStatNum(stdDev(row), 2)
+  } | ${formatStatNum(row.n, 1)} | ${inlineCode(row.lastBucket)} |`;
+};
+
+const renderBaselineStatsDetails = (
+  anomalyBucket: string,
+  stats: StatRow[],
+): string => {
+  if (empty(stats)) return "";
+  const sorted = [...stats].sort((a, b) =>
+    statSortKey(a.type) - statSortKey(b.type) || a.type.localeCompare(b.type)
+  );
+  const rows = pipe(
+    map(renderStatRow(anomalyHourKey(anomalyBucket))),
+    join("\n"),
+  )(sorted);
+  return `<details>\n<summary>Baseline stats (${stats.length} series)</summary>\n\n| Series | Mean | Std Dev | Samples (n) | Last Updated |\n| --- | ---: | ---: | ---: | --- |\n${rows}\n\n</details>`;
+};
+
+const renderInvestigationSection = (
+  record: AlertFeedbackRecord,
+  stats: StatRow[],
+): string => {
+  const hourKey = anomalyHourKey(record.bucket);
+  const hourStat = stats.find(({ type, n }) => type === hourKey && n >= 2);
+  const secondItem = record.userId !== "_"
+    ? `- [ ] Inspect activity for user ${inlineCode(record.userId)} around ${
+      inlineCode(record.bucket)
+    } (retry loop, abuse, or broken state).`
+    : record.actual === 0
+    ? "- [ ] Verify the emitter, ingestion pipeline, and upstream dependencies aren't down or silently failing."
+    : "- [ ] Check upstream services, logs, and whether traffic concentrates on a single user, bot, or route.";
+  const hourHint = hourStat
+    ? ` (${inlineCode(hourKey)} baseline: \`${
+      formatStatNum(hourStat.mean, 2)
+    } ± ${formatStatNum(stdDev(hourStat), 2)}\`)`
+    : "";
+  return `### Investigation\n\n- [ ] Find where ${
+    inlineCode(record.eventName)
+  } is emitted and check recent deploys or config changes on that path.\n${secondItem}\n- [ ] Compare adjacent hours and the same UTC hour on previous days${hourHint}.`;
+};
+
+const formatDetectedAt = (iso?: string) =>
+  iso ? iso.replace(/\.\d+Z$/, "Z") : "";
+
+const renderFooter = (
+  record: AlertFeedbackRecord,
+  projectName: string,
+  detectedAt?: string,
+): string => {
+  const detected = formatDetectedAt(detectedAt);
+  return `---\n<sub>Opened by [Anomalisa](https://anomalisa.uriv.me) · Project: **${
+    projectName || record.projectId
+  }** (${inlineCode(record.projectId)}) · Bucket ${inlineCode(record.bucket)}${
+    detected ? ` · Detected ${inlineCode(detected)}` : ""
+  }</sub>`;
+};
 
 export const buildIssueTitle = (record: AlertFeedbackRecord): string =>
-  `Anomaly in ${record.eventName}: expected ${record.expected}, got ${record.actual} (${
+  `[Anomalisa] ${
+    anomalyKindLabel(record)
+  } in ${record.eventName}: ${record.actual} vs ${record.expected} expected (${
     formatBucket(record.bucket)
   })`;
 
@@ -84,49 +357,17 @@ export const buildAgentPrompt = (
 ): string => {
   const anomalies = parseAnomalies(record.anomaliesJson);
   const { counts, buckets } = parseHistory(record.historyJson);
-  const anomalyLines = empty(anomalies)
-    ? [
-      `- ${record.metric}: expected ${record.expected}, actual ${record.actual}, z-score ${record.zScore}`,
-    ]
-    : map(anomalyLine)(anomalies);
-  return `Investigate this Anomalisa anomaly and report the most likely cause, with evidence and next steps.
-
-Project: ${projectName || record.projectId}
-Project ID: ${record.projectId}
-Event: ${record.eventName}
-Bucket: ${record.bucket} (${formatBucket(record.bucket)})
-Metric: ${record.metric}
-Expected: ${record.expected}
-Actual: ${record.actual}
-Z-score: ${record.zScore}
-User: ${record.userId === "_" ? "(none)" : record.userId}
-Detected at: ${anomalies[0]?.detectedAt ?? "unknown"}
-
-Recent hourly counts, oldest to newest:
-${empty(counts) ? "(no history snapshot)" : counts.join(", ")}
-
-Recent buckets:
-${
-    empty(buckets) ? "(no history snapshot)" : pipe(
-      map(({ bucket, count }: { bucket: string; count: number }) =>
-        `${bucket}: ${count}`
-      ),
-      join("\n"),
-    )(buckets)
-  }
-
-Anomalies in this bucket:
-${anomalyLines.join("\n")}
-
-Running stats:
-${record.statsJson ?? "(none)"}
-
-What to check:
-- Find where the "${record.eventName}" event is emitted and whether a recent deploy or config change affects that path.
-- Check upstream services, databases, and third-party APIs used around this bucket.
-- Check whether a single user, bot, or traffic source explains the change.
-- Compare adjacent hours and the same hour on previous days.
-`;
+  const stats = parseStats(record.statsJson);
+  const signals = toSignals(record, anomalies);
+  return joinSections([
+    renderLeadSummary(record),
+    renderTrends(signals),
+    renderSignalsSection(signals),
+    renderRecentActivitySection(record.bucket, counts, buckets),
+    renderBaselineStatsDetails(record.bucket, stats),
+    renderInvestigationSection(record, stats),
+    renderFooter(record, projectName, anomalies[0]?.detectedAt),
+  ]);
 };
 
 const investigateStyles = `

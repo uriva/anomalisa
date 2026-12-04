@@ -9,7 +9,18 @@ import {
   groupByEventBucket,
   investigateUrl,
 } from "./feedback.ts";
-import { formatBucket, metricLabel } from "./format.ts";
+import {
+  type BucketCount,
+  bucketToMs,
+  formatBucket,
+  hourlySparkWindow,
+  hourMs,
+  metricLabel,
+  msToBucket,
+  sparkChars,
+  sparkText,
+  sparkWindowHours,
+} from "./format.ts";
 import type { CreatedGithubIssue } from "./github.ts";
 import { escapeHtml } from "./page.ts";
 import { getTurso } from "./turso.ts";
@@ -20,25 +31,7 @@ export const { inject: injectEmailFetch, access: emailFetch } = context(
   (url: string, init?: RequestInit): Promise<Response> => fetch(url, init),
 );
 
-type BucketCount = { bucket: string; count: number };
 export type EventCounts = Record<string, BucketCount[]>;
-
-const sparkLevels = "▁▂▃▄▅▆▇█";
-const sparkWindowHours = 30;
-const hourMs = 60 * 60 * 1000;
-
-const bucketToMs = (bucket: string) => new Date(`${bucket}:00:00Z`).getTime();
-
-const msToBucket = (ms: number) => new Date(ms).toISOString().slice(0, 13);
-
-const sparkChars = (counts: number[]) => {
-  const max = Math.max(...counts);
-  const min = Math.min(...counts);
-  const range = max - min || 1;
-  return counts.map((c) =>
-    sparkLevels[Math.round(((c - min) / range) * (sparkLevels.length - 1))]
-  );
-};
 
 const sparkHtml = (counts: number[], anomalyIndex: number) => {
   const chars = sparkChars(counts);
@@ -52,11 +45,6 @@ const sparkHtml = (counts: number[], anomalyIndex: number) => {
     }</span>` +
     `</span>`;
 };
-
-const sparkText = (counts: number[], anomalyIndex: number) =>
-  sparkChars(counts)
-    .map((ch, i) => (i === anomalyIndex ? `[${ch}]` : ch))
-    .join("");
 
 const agentmailBaseUrl = "https://api.theagentmail.net/v1";
 const getApiKey = () => Deno.env.get("AGENTMAIL_API_KEY") ?? "";
@@ -388,30 +376,6 @@ export const anomaliesHtml = (
         </div>
       </div>
     </div>`;
-};
-
-const sparkEndMs = (anomalyMs: number, buckets: BucketCount[]) => {
-  const latestMs = Math.max(...buckets.map(({ bucket }) => bucketToMs(bucket)));
-  return latestMs > anomalyMs &&
-      latestMs - anomalyMs < sparkWindowHours * hourMs
-    ? latestMs
-    : anomalyMs;
-};
-
-const hourlySparkWindow = (anomalyBucket: string, buckets: BucketCount[]) => {
-  const countByBucket = new Map(
-    buckets.map(({ bucket, count }) => [bucket, count]),
-  );
-  const endMs = sparkEndMs(bucketToMs(anomalyBucket), buckets);
-  const startMs = endMs - (sparkWindowHours - 1) * hourMs;
-  const windowBuckets = Array.from(
-    { length: sparkWindowHours },
-    (_, i) => msToBucket(startMs + i * hourMs),
-  );
-  return {
-    counts: windowBuckets.map((b) => countByBucket.get(b) ?? 0),
-    anomalyIndex: windowBuckets.indexOf(anomalyBucket),
-  };
 };
 
 const sparklineEntry = (

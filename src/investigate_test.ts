@@ -161,23 +161,190 @@ Deno.test("normalizeGithubRepo accepts owner/repo and GitHub URLs and rejects in
   );
 });
 
-Deno.test("buildIssueTitle and buildAgentPrompt include structured anomaly context", () => {
+Deno.test("buildIssueTitle and buildAgentPrompt render clean GitHub Markdown with collapsible history and stats", () => {
   assertEquals(
     buildIssueTitle(sampleRecord),
-    "Anomaly in payment_failed: expected 2.5, got 15 (Mon Jun 1, 12pm–1pm UTC)",
+    "[Anomalisa] Spike in payment_failed: 15 vs 2.5 expected (Mon Jun 1, 12pm–1pm UTC)",
   );
-  const prompt = buildAgentPrompt(sampleRecord, "payments");
-  assertStringIncludes(prompt, "Investigate this Anomalisa anomaly");
-  assertStringIncludes(prompt, "Project: payments");
-  assertStringIncludes(prompt, "Event: payment_failed");
-  assertStringIncludes(prompt, "2026-06-01T12 (Mon Jun 1, 12pm–1pm UTC)");
-  assertStringIncludes(prompt, "Expected: 2.5");
-  assertStringIncludes(prompt, "Actual: 15");
-  assertStringIncludes(prompt, "Z-score: 4.8");
-  assertStringIncludes(prompt, "2, 3, 15");
-  assertStringIncludes(prompt, "2026-06-01T12: 15");
-  assertStringIncludes(prompt, "trend: rising");
-  assertStringIncludes(prompt, "Detected at: 2026-06-01T12:30:00Z");
+  const body = buildAgentPrompt(sampleRecord, "payments");
+  assertEquals(body.includes("Investigate this Anomalisa anomaly"), false);
+  assertEquals(body.includes("User: (none)"), false);
+  assertEquals(body.includes('[{"type":'), false);
+  assertStringIncludes(
+    body,
+    "**Spike** in `payment_failed` during **Mon Jun 1, 12pm–1pm UTC** — **15** vs **2.5** expected (**6×**, z-score `4.8`).",
+  );
+  assertStringIncludes(body, "> rising");
+  assertStringIncludes(body, "### Signals");
+  assertStringIncludes(
+    body,
+    "| Signal | Direction | Actual | Expected | Change | Z-score |",
+  );
+  assertStringIncludes(
+    body,
+    "| Total Count | ▲ Spike | **15** | 2.5 | 6× | `4.8` |",
+  );
+  assertStringIncludes(body, "### Recent Activity (30h)");
+  assertStringIncludes(body, "<details>\n<summary>Recent non-zero buckets (3");
+  assertStringIncludes(body, "| `2026-06-01T12` ← anomaly | **15** |");
+  assertStringIncludes(body, "<details>\n<summary>Baseline stats (1 series)");
+  assertStringIncludes(
+    body,
+    "| `totalCount` | 3 | 0.79 | 20 | `2026-06-01T12` |",
+  );
+  assertStringIncludes(body, "### Investigation");
+  assertStringIncludes(
+    body,
+    "- [ ] Find where `payment_failed` is emitted and check recent deploys or config changes on that path.",
+  );
+  assertStringIncludes(
+    body,
+    "<sub>Opened by [Anomalisa](https://anomalisa.uriv.me) · Project: **payments** (`test_investigate_proj`) · Bucket `2026-06-01T12` · Detected `2026-06-01T12:30:00Z`</sub>",
+  );
+});
+
+Deno.test("buildIssueTitle and buildAgentPrompt format user spikes, drops, capped z-scores, sorted byHour stats, and special characters", () => {
+  const userSpikeAnomaly: Anomaly = {
+    projectId: testProjectId,
+    eventName: "Mutable Remote Prompt Detected",
+    bucket: "2026-12-04T06",
+    expected: 0.46,
+    actual: 6,
+    zScore: 4.09,
+    metric: "userSpike",
+    userId: "f0a6265b-26ad-40c2-800f-07c8187e2339",
+    detectedAt: "2026-12-04T06:58:22.081Z",
+    trend: "📈 Recurring growth trend (2 alerts in the last 24h)",
+  };
+  const userSpikeRecord: AlertFeedbackRecord = {
+    ...sampleRecord,
+    eventName: userSpikeAnomaly.eventName,
+    bucket: userSpikeAnomaly.bucket,
+    metric: "userSpike",
+    userId: userSpikeAnomaly.userId ?? "_",
+    expected: userSpikeAnomaly.expected,
+    actual: userSpikeAnomaly.actual,
+    zScore: userSpikeAnomaly.zScore,
+    anomaliesJson: JSON.stringify([userSpikeAnomaly]),
+    historyJson: JSON.stringify({
+      counts: [5, 7, 2, 1, 6],
+      buckets: [
+        { bucket: "2026-12-03T06", count: 5 },
+        { bucket: "2026-12-03T07", count: 7 },
+        { bucket: "2026-12-03T17", count: 2 },
+        { bucket: "2026-12-04T05", count: 1 },
+        { bucket: "2026-12-04T06", count: 6 },
+      ],
+    }),
+    statsJson: JSON.stringify([
+      {
+        type: "byHour:10",
+        mean: 0.715231,
+        m2: 14.58009,
+        n: 9.96343,
+        lastBucket: "2026-11-23T10",
+      },
+      {
+        type: "byHour:2",
+        mean: 0,
+        m2: 0,
+        n: 10.76416,
+        lastBucket: "2026-11-23T02",
+      },
+      {
+        type: "byHour:6",
+        mean: 1.893292,
+        m2: 40.886413,
+        n: 9.963432,
+        lastBucket: "2026-11-23T06",
+      },
+      {
+        type: "total",
+        mean: 0.464137,
+        m2: 89.748997,
+        n: 49.825308,
+        lastBucket: "2026-12-04T06",
+      },
+      {
+        type: "perUser",
+        mean: 0.463971,
+        m2: 89.59721,
+        n: 49.832226,
+        lastBucket: "2026-12-04T06",
+      },
+    ]),
+  };
+
+  assertEquals(
+    buildIssueTitle(userSpikeRecord),
+    "[Anomalisa] User spike in Mutable Remote Prompt Detected: 6 vs 0.46 expected (Fri Dec 4, 6am–7am UTC)",
+  );
+  const userBody = buildAgentPrompt(userSpikeRecord, "prompt2bot");
+  assertStringIncludes(
+    userBody,
+    "| Signal | Direction | Actual | Expected | Change | Z-score | User |",
+  );
+  assertStringIncludes(
+    userBody,
+    "| User Spike | ▲ Spike | **6** | 0.46 | 13× | `4.09` | `f0a6265b-26ad-40c2-800f-07c8187e2339` |",
+  );
+  assertStringIncludes(
+    userBody,
+    "Inspect activity for user `f0a6265b-26ad-40c2-800f-07c8187e2339` around `2026-12-04T06`",
+  );
+  assertStringIncludes(userBody, "`byHour:6` baseline: `1.89 ± 2.14`");
+  assertStringIncludes(userBody, "| `byHour:6` ← anomaly hour | 1.89 | 2.14 |");
+  assertStringIncludes(userBody, "Detected `2026-12-04T06:58:22Z`");
+  assertEquals(
+    userBody.indexOf("| `total` |") < userBody.indexOf("| `perUser` |"),
+    true,
+  );
+  assertEquals(
+    userBody.indexOf("| `byHour:2` |") < userBody.indexOf("| `byHour:6`"),
+    true,
+  );
+  assertEquals(
+    userBody.indexOf("| `byHour:6`") < userBody.indexOf("| `byHour:10` |"),
+    true,
+  );
+
+  const dropRecord: AlertFeedbackRecord = {
+    ...sampleRecord,
+    eventName: "search|performed `v2`",
+    metric: "percentageDrop",
+    expected: 38.5,
+    actual: 0,
+    zScore: 999,
+    anomaliesJson: JSON.stringify([
+      {
+        ...sampleAnomaly,
+        eventName: "search|performed `v2`",
+        metric: "percentageDrop",
+        expected: 38.5,
+        actual: 0,
+        zScore: 999,
+        trend: undefined,
+      },
+    ]),
+    historyJson: JSON.stringify({ counts: [], buckets: [] }),
+    statsJson: null,
+  };
+  assertEquals(
+    buildIssueTitle(dropRecord),
+    "[Anomalisa] Drop in search|performed `v2`: 0 vs 38.5 expected (Mon Jun 1, 12pm–1pm UTC)",
+  );
+  const dropBody = buildAgentPrompt(dropRecord, "search");
+  assertStringIncludes(dropBody, "`` search|performed `v2` ``");
+  assertStringIncludes(
+    dropBody,
+    "| Percentage Drop | ▼ Drop | **0** | 38.5 | -100% | `∞` |",
+  );
+  assertStringIncludes(
+    dropBody,
+    "Verify the emitter, ingestion pipeline, and upstream dependencies aren't down or silently failing.",
+  );
+  assertEquals(dropBody.includes("Recent Activity"), false);
+  assertEquals(dropBody.includes("Baseline stats"), false);
 });
 
 Deno.test("renderTokenFormHtml renders token input and escapes untrusted fields", () => {
@@ -267,8 +434,11 @@ Deno.test("missing GitHub token flow prompts for token, saves it for project, cr
           "https://api.github.com/repos/acme/payments/issues",
         );
         const issuePayload = JSON.parse(calls[1].body);
-        assertStringIncludes(issuePayload.title, "Anomaly in payment_failed");
-        assertStringIncludes(issuePayload.body, "Project: payments");
+        assertStringIncludes(
+          issuePayload.title,
+          "[Anomalisa] Spike in payment_failed",
+        );
+        assertStringIncludes(issuePayload.body, "Project: **payments**");
 
         const savedConfig = await getProjectGithubConfig(testProjectId);
         assertEquals(savedConfig, {

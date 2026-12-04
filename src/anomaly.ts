@@ -38,7 +38,7 @@ export const stdDev = ({ m2, n }: Stats): number =>
   n < 2 ? 0 : Math.sqrt(m2 / (n - 1));
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
-const maxFiniteZScore = 999;
+export const maxFiniteZScore = 999;
 const finiteScore = (x: number) =>
   Number.isFinite(x) ? round2(x) : maxFiniteZScore;
 

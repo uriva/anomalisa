@@ -316,8 +316,11 @@ Deno.test(
       "https://api.github.com/repos/acme/payments/issues",
     );
     const issuePayload = JSON.parse(githubCalls[0].body);
-    assertStringIncludes(issuePayload.title, "Anomaly in payment_failed");
-    assertStringIncludes(issuePayload.body, "Project: payments");
+    assertStringIncludes(
+      issuePayload.title,
+      "[Anomalisa] Spike in payment_failed",
+    );
+    assertStringIncludes(issuePayload.body, "Project: **payments**");
 
     assertEquals(emails.length, 1);
     assertEquals(

@@ -399,6 +399,87 @@ Deno.test("detectPoissonAnomaly — detects anomaly on cold start (n < 3) for ra
   assertEquals(anomaly.metric, "totalCount");
 });
 
+Deno.test("detectPoissonAnomaly — cold start only fires from zero baseline, never when mean > 0 (Web Magic Link Generated expected 5 actual 5)", () => {
+  const afterFirstBurst = buildStats([5], "2026-12-09T21");
+  assertEquals(
+    detectPoissonAnomaly(
+      afterFirstBurst,
+      5,
+      "agent-fomo",
+      "Web Magic Link Generated",
+      "2026-12-09T21",
+    ),
+    null,
+  );
+
+  const afterHigherFirst = buildStats([10], "2026-12-09T21");
+  assertEquals(
+    detectPoissonAnomaly(
+      afterHigherFirst,
+      6,
+      "agent-fomo",
+      "Web Magic Link Generated",
+      "2026-12-09T21",
+    ),
+    null,
+  );
+
+  const afterSmallFirst = buildStats([3], "2026-12-04T20");
+  assertEquals(
+    detectPoissonAnomaly(
+      afterSmallFirst,
+      5,
+      "proj1",
+      "MCP Tool Call",
+      "2026-12-04T20",
+    ),
+    null,
+  );
+
+  const zeroPriorHours = buildStats([0, 0], "2026-12-09T21");
+  const fromZeros = detectPoissonAnomaly(
+    zeroPriorHours,
+    5,
+    "agent-fomo",
+    "Web Magic Link Generated",
+    "2026-12-09T21",
+  );
+  assertEquals(fromZeros !== null, true);
+  assertEquals(fromZeros?.expected, 0);
+  assertEquals(fromZeros?.actual, 5);
+  assertEquals(fromZeros?.zScore, 999);
+});
+
+Deno.test("detectBucketAnomalies — does not emit bogus Drop (999) when second hour equals first hour count (Web Magic Link Generated)", () => {
+  const afterFirstHour = updateStats(emptyStats("2026-12-09T20"), 5, 0.98);
+  const stats = { ...afterFirstHour, lastBucket: "2026-12-09T21" };
+  const anomalies = detectBucketAnomalies(
+    stats,
+    emptyStats("2026-12-09T21"),
+    5,
+    0,
+    "agent-fomo",
+    "Web Magic Link Generated",
+    0.98,
+  );
+  assertEquals(anomalies, []);
+});
+
+Deno.test("detectLiveBucketSpikes — does not fire cold-start burst when mean > 0 (MCP Tool Call expected 3 actual 5)", () => {
+  const stats = buildStats([3], "2026-12-04T20");
+  assertEquals(
+    detectLiveBucketSpikes(
+      stats,
+      emptyStats("2026-12-04T20"),
+      5,
+      "proj1",
+      "MCP Tool Call",
+      "2026-12-04T20",
+    ),
+    [],
+  );
+});
+
 Deno.test("detectPoissonAnomaly — returns null for normal value at low mean", () => {
   // mean ~0.7, observing 1 should not fire (p high under Poisson(0.7))
   const stats = buildStats([1, 0, 1, 2, 0, 1, 0, 2, 1, 0], "2026-05-27T21");

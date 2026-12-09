@@ -204,17 +204,18 @@ export const detectPoissonAnomaly = (
   bucket: string,
 ): Anomaly | null => {
   if (stats.n < minDataPoints) {
-    if (count < minColdStartCount) return null;
-    return {
-      projectId,
-      eventName,
-      bucket,
-      expected: round2(stats.mean),
-      actual: count,
-      zScore: maxFiniteZScore,
-      detectedAt: new Date().toISOString(),
-      metric: "totalCount",
-    };
+    return stats.mean === 0 && count >= minColdStartCount
+      ? {
+        projectId,
+        eventName,
+        bucket,
+        expected: 0,
+        actual: count,
+        zScore: maxFiniteZScore,
+        detectedAt: new Date().toISOString(),
+        metric: "totalCount",
+      }
+      : null;
   }
   if (count > 0 && count < 2) return null;
   if (stdDev(stats) > Math.max(1, Math.sqrt(stats.mean))) {
@@ -1037,7 +1038,7 @@ const shouldCheckLiveBucketSpikes = (
 ): boolean =>
   currentCount >= 2 &&
   (stats.n < minDataPoints
-    ? currentCount >= minColdStartCount
+    ? stats.mean === 0 && currentCount >= minColdStartCount
     : currentCount > stats.mean);
 
 const initTotalStats = async (

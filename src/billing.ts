@@ -22,6 +22,8 @@ export const proFeatureRequiredError =
 const grandfatheredEmails = new Set(["uri.valevski@gmail.com"]);
 const activeSubscriptionStatuses = new Set(["active", "trialing", "past_due"]);
 const defaultAppUrl = "https://anomalisa.uriv.me";
+const checkoutBrandingDisplayName = "Anomalisa";
+const checkoutBrandingIconUrl = `${defaultAppUrl}/icon.png`;
 const stripeSignatureToleranceSeconds = 300;
 
 export const {
@@ -110,7 +112,9 @@ export const makeQuotaExceededError = (
 ): Error =>
   Object.assign(
     new Error(
-      `Monthly event limit of ${limit.toLocaleString("en-US")} reached for ${plan} plan.${
+      `Monthly event limit of ${
+        limit.toLocaleString("en-US")
+      } reached for ${plan} plan.${
         plan === "free"
           ? ` Upgrade to Pro ($${proPriceMonthlyUsd}/mo) at ${defaultAppUrl}/app for ${
             planLimits.pro.toLocaleString("en-US")
@@ -247,7 +251,8 @@ const getUserSubscriptionDb = async (
   userId: string,
 ): Promise<UserSubscription | null> => {
   const res = await getTurso().execute({
-    sql: `SELECT user_id, email, plan, status, stripe_customer_id, stripe_subscription_id, current_period_end, cancel_at_period_end
+    sql:
+      `SELECT user_id, email, plan, status, stripe_customer_id, stripe_subscription_id, current_period_end, cancel_at_period_end
           FROM user_subscriptions WHERE user_id = ?;`,
     args: [userId],
   });
@@ -268,7 +273,8 @@ export const getSubscriptionByStripeIds = async ({
 }): Promise<UserSubscription | null> => {
   if (stripeSubscriptionId) {
     const bySub = await getTurso().execute({
-      sql: `SELECT user_id, email, plan, status, stripe_customer_id, stripe_subscription_id, current_period_end, cancel_at_period_end
+      sql:
+        `SELECT user_id, email, plan, status, stripe_customer_id, stripe_subscription_id, current_period_end, cancel_at_period_end
             FROM user_subscriptions WHERE stripe_subscription_id = ? LIMIT 1;`,
       args: [stripeSubscriptionId],
     });
@@ -276,7 +282,8 @@ export const getSubscriptionByStripeIds = async ({
   }
   if (stripeCustomerId) {
     const byCust = await getTurso().execute({
-      sql: `SELECT user_id, email, plan, status, stripe_customer_id, stripe_subscription_id, current_period_end, cancel_at_period_end
+      sql:
+        `SELECT user_id, email, plan, status, stripe_customer_id, stripe_subscription_id, current_period_end, cancel_at_period_end
             FROM user_subscriptions WHERE stripe_customer_id = ? LIMIT 1;`,
       args: [stripeCustomerId],
     });
@@ -358,7 +365,8 @@ export const getMonthlyEventCount = async (
   monthBucket = currentMonthBucket(),
 ): Promise<number> => {
   const res = await getTurso().execute({
-    sql: `SELECT count FROM monthly_usage WHERE user_id = ? AND month_bucket = ?;`,
+    sql:
+      `SELECT count FROM monthly_usage WHERE user_id = ? AND month_bucket = ?;`,
     args: [userId, monthBucket],
   });
   return empty(res.rows) ? 0 : Number(res.rows[0].count);
@@ -421,7 +429,9 @@ export const getBillingStatus = async (
   return {
     plan,
     status: grandfathered ? "active" : (sub?.status ?? "free"),
-    ...(sub?.currentPeriodEnd ? { currentPeriodEnd: sub.currentPeriodEnd } : {}),
+    ...(sub?.currentPeriodEnd
+      ? { currentPeriodEnd: sub.currentPeriodEnd }
+      : {}),
     cancelAtPeriodEnd: Boolean(sub?.cancelAtPeriodEnd),
     hasStripeCustomer: Boolean(sub?.stripeCustomerId),
     grandfathered,
@@ -473,6 +483,9 @@ export const createCheckoutSession = async ({
   const priceId = stripeProPriceId();
   const params = new URLSearchParams();
   params.set("mode", "subscription");
+  params.set("branding_settings[display_name]", checkoutBrandingDisplayName);
+  params.set("branding_settings[icon][type]", "url");
+  params.set("branding_settings[icon][url]", checkoutBrandingIconUrl);
   params.set(
     "success_url",
     `${baseUrl}/app?billing=success&session_id={CHECKOUT_SESSION_ID}`,
@@ -490,7 +503,10 @@ export const createCheckoutSession = async ({
       String(proPriceMonthlyCents),
     );
     params.set("line_items[0][price_data][recurring][interval]", "month");
-    params.set("line_items[0][price_data][product_data][name]", "Anomalisa Pro");
+    params.set(
+      "line_items[0][price_data][product_data][name]",
+      "Anomalisa Pro",
+    );
     params.set(
       "line_items[0][price_data][product_data][description]",
       "1,000,000 events/month, team multi-email alerts, signed webhooks with retries, and automated AI GitHub issue investigation.",
@@ -540,7 +556,11 @@ export const createBillingPortalSession = async ({
   const params = new URLSearchParams();
   params.set("customer", existing.stripeCustomerId);
   params.set("return_url", `${appOrigin(origin)}/app`);
-  const raw = await stripeRequest("POST", "/v1/billing_portal/sessions", params);
+  const raw = await stripeRequest(
+    "POST",
+    "/v1/billing_portal/sessions",
+    params,
+  );
   const parsed = stripePortalResponseSchema.safeParse(raw);
   if (!parsed.success) {
     throw new Error("Stripe Billing Portal did not return a redirect URL");
@@ -602,7 +622,9 @@ export const syncCheckoutSession = async ({
   }
   const raw = await stripeRequest(
     "GET",
-    `/v1/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=subscription`,
+    `/v1/checkout/sessions/${
+      encodeURIComponent(sessionId)
+    }?expand[]=subscription`,
   );
   const parsed = stripeCheckoutSessionSchema.safeParse(raw);
   if (!parsed.success) {
@@ -644,14 +666,14 @@ export const syncCheckoutSession = async ({
 const constantTimeEqualHex = (a: string, b: string): boolean =>
   a.length === b.length &&
   reduce(
-    (diff: number, [ca, cb]: [number, number]) => diff | (ca ^ cb),
-    () => 0,
-  )(
-    Array.from({ length: a.length }, (_, i): [number, number] => [
-      a.charCodeAt(i),
-      b.charCodeAt(i),
-    ]),
-  ) === 0;
+      (diff: number, [ca, cb]: [number, number]) => diff | (ca ^ cb),
+      () => 0,
+    )(
+      Array.from({ length: a.length }, (_, i): [number, number] => [
+        a.charCodeAt(i),
+        b.charCodeAt(i),
+      ]),
+    ) === 0;
 
 const parseSignatureHeader = (sigHeader: string) => {
   const pairs = pipe(
@@ -740,7 +762,9 @@ const handleSubscriptionEvent = async (
   obj: Record<string, unknown>,
 ): Promise<{ status: number; body: Record<string, unknown> }> => {
   const parsed = stripeSubscriptionEventObjSchema.safeParse(obj);
-  if (!parsed.success) return { status: 200, body: { ok: true, ignored: true } };
+  if (!parsed.success) {
+    return { status: 200, body: { ok: true, ignored: true } };
+  }
   const sub = parsed.data;
   const stripeSubscriptionId = sub.id;
   const stripeCustomerId = sub.customer ?? undefined;
@@ -779,7 +803,9 @@ const handleInvoicePaymentFailed = async (
   obj: Record<string, unknown>,
 ): Promise<{ status: number; body: Record<string, unknown> }> => {
   const parsed = stripeInvoiceEventObjSchema.safeParse(obj);
-  if (!parsed.success) return { status: 200, body: { ok: true, ignored: true } };
+  if (!parsed.success) {
+    return { status: 200, body: { ok: true, ignored: true } };
+  }
   const invoice = parsed.data;
   const stripeSubscriptionId = invoice.subscription ?? undefined;
   const stripeCustomerId = invoice.customer ?? undefined;
@@ -821,7 +847,9 @@ export const handleStripeWebhook = async (
   if (!(await verifyStripeSignature(rawBody, sigHeader, secret))) {
     return { status: 400, body: { error: "Invalid Stripe signature" } };
   }
-  const parsedEvent = stripeWebhookEventSchema.safeParse(parseJsonSafe(rawBody));
+  const parsedEvent = stripeWebhookEventSchema.safeParse(
+    parseJsonSafe(rawBody),
+  );
   if (!parsedEvent.success) {
     return { status: 400, body: { error: "Invalid JSON payload" } };
   }
@@ -863,7 +891,8 @@ export const getProjectAlertSettings = async (
   projectId: string,
 ): Promise<ProjectAlertSettings> => {
   const res = await getTurso().execute({
-    sql: `SELECT alert_emails, webhook_secret FROM project_alert_settings WHERE project_id = ?;`,
+    sql:
+      `SELECT alert_emails, webhook_secret FROM project_alert_settings WHERE project_id = ?;`,
     args: [projectId],
   });
   if (empty(res.rows)) return { alertEmails: [], webhookSecret: "" };
@@ -881,7 +910,8 @@ export const saveProjectAlertSettings = async (
   { alertEmails, webhookSecret }: ProjectAlertSettings,
 ): Promise<void> => {
   await getTurso().execute({
-    sql: `INSERT INTO project_alert_settings (project_id, alert_emails, webhook_secret, updated_at)
+    sql:
+      `INSERT INTO project_alert_settings (project_id, alert_emails, webhook_secret, updated_at)
           VALUES (?, ?, ?, ?)
           ON CONFLICT (project_id)
           DO UPDATE SET alert_emails = excluded.alert_emails,
@@ -911,7 +941,9 @@ export const handleProjectSettingsRequest = async (
   resolveProject: (token: string) => Promise<ProjectWithOwner>,
 ): Promise<{ status: number; body: Record<string, unknown> }> => {
   const parsed = projectSettingsBodySchema.safeParse(parseJsonSafe(bodyText));
-  if (!parsed.success) return { status: 400, body: { error: "Invalid request" } };
+  if (!parsed.success) {
+    return { status: 400, body: { error: "Invalid request" } };
+  }
   const project = await resolveProject(parsed.data.token).catch(() => null);
   if (!project) return { status: 400, body: { error: "Invalid token" } };
   const isPro =

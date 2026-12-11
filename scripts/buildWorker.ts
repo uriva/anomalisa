@@ -34,6 +34,7 @@ const [
   privacyHtml,
   termsHtml,
   ogPngBytes,
+  iconPngBytes,
 ] = await Promise.all([
   Deno.readTextFile(workerOut),
   Deno.readTextFile(new URL("../web/index.html", import.meta.url)),
@@ -42,6 +43,7 @@ const [
   Deno.readTextFile(new URL("../web/privacy.html", import.meta.url)),
   Deno.readTextFile(new URL("../web/terms.html", import.meta.url)),
   Deno.readFile(new URL("../web/og.png", import.meta.url)),
+  Deno.readFile(new URL("../web/icon.png", import.meta.url)),
 ]);
 
 const toBase64 = (bytes: Uint8Array) => {
@@ -61,6 +63,7 @@ const embeddedTextFiles = JSON.stringify({
 });
 
 const embeddedOgPngBase64 = JSON.stringify(toBase64(ogPngBytes));
+const embeddedIconPngBase64 = JSON.stringify(toBase64(iconPngBytes));
 
 const nodeBuiltins = new Set([
   "assert",
@@ -121,6 +124,7 @@ import { createRequire as __cf_createRequire } from "node:module";
 const __cf_require = __cf_createRequire("file:///worker.js");
 const __cf_text_files = ${embeddedTextFiles};
 const __cf_og_png_b64 = ${embeddedOgPngBase64};
+const __cf_icon_png_b64 = ${embeddedIconPngBase64};
 globalThis.__dirname = "/";
 globalThis.__filename = "/worker.js";
 if (typeof globalThis.process === "undefined") {
@@ -241,8 +245,13 @@ if (typeof globalThis.Deno === "undefined") {
     cron: () => {},
     readFile: async (p) => {
       const s = String(p);
-      if (s.endsWith("og.png")) {
-        const bin = atob(__cf_og_png_b64);
+      const b64 = s.endsWith("og.png")
+        ? __cf_og_png_b64
+        : s.endsWith("icon.png")
+        ? __cf_icon_png_b64
+        : null;
+      if (b64) {
+        const bin = atob(b64);
         const arr = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
         return arr;

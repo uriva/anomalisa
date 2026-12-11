@@ -1,23 +1,28 @@
-const ogImageUrl = () =>
-  import.meta.url ? new URL("../web/og.png", import.meta.url) : "../web/og.png";
+const staticImageUrl = (filename: string) =>
+  import.meta.url
+    ? new URL(`../web/${filename}`, import.meta.url)
+    : `../web/${filename}`;
 
-const readOgImage = () => Deno.readFile(ogImageUrl());
+const imageCache = new Map<string, Uint8Array<ArrayBuffer>>();
 
-const ogImageCacheKey = "og";
-const ogImageCache = new Map<string, Uint8Array<ArrayBuffer>>();
-
-const getOgImage = async (): Promise<Uint8Array<ArrayBuffer>> => {
-  const cached = ogImageCache.get(ogImageCacheKey);
+const getStaticImage = async (
+  filename: string,
+): Promise<Uint8Array<ArrayBuffer>> => {
+  const cached = imageCache.get(filename);
   if (cached) return cached;
-  const image = await readOgImage();
-  ogImageCache.set(ogImageCacheKey, image);
+  const image = await Deno.readFile(staticImageUrl(filename));
+  imageCache.set(filename, image);
   return image;
 };
 
-export const ogImageResponse = async () =>
-  new Response(await getOgImage(), {
+const pngResponse = async (filename: string) =>
+  new Response(await getStaticImage(filename), {
     headers: {
       "Cache-Control": "public, max-age=86400",
       "Content-Type": "image/png",
     },
   });
+
+export const ogImageResponse = () => pngResponse("og.png");
+
+export const iconImageResponse = () => pngResponse("icon.png");

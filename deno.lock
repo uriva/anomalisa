@@ -18,12 +18,12 @@
     "jsr:@ts-morph/bootstrap@0.29": "0.29.0",
     "jsr:@ts-morph/common@0.29": "0.29.1",
     "jsr:@uri/inject@0.0.2": "0.0.2",
-    "jsr:@uri/typed-api@0.0.11": "0.0.11",
+    "jsr:@uri/typed-api@0.0.16": "0.0.16",
     "npm:@instantdb/admin@*": "1.0.65",
     "npm:@instantdb/admin@1.0.65": "1.0.65",
     "npm:@libsql/client@*": "0.14.0",
     "npm:@libsql/client@0.14": "0.14.0",
-    "npm:@trpc/client@^11.18.0": "11.18.0_@trpc+server@11.18.0_typescript@7.0.2",
+    "npm:@trpc/client@^11.18.0": "11.18.0_@trpc+server@11.18.0__typescript@7.0.2_typescript@7.0.2",
     "npm:@trpc/server@^11.18.0": "11.18.0_typescript@7.0.2",
     "npm:@uriv/chaff@~0.4.25": "0.4.25",
     "npm:event-source-polyfill@^1.0.31": "1.0.31",
@@ -112,8 +112,8 @@
     "@uri/inject@0.0.2": {
       "integrity": "532740259eddbb8e00b886fc4cb8b048f009be623225745cf3ce8cf229d6d30a"
     },
-    "@uri/typed-api@0.0.11": {
-      "integrity": "7a41b4dc0070e5dbce46263ae945e29c05076e5a59cd87c431a3e77480d227bc",
+    "@uri/typed-api@0.0.16": {
+      "integrity": "c7075479621de37f1f851a371ed9b3035a23d06520e9390bae3b77203a164627",
       "dependencies": [
         "npm:zod"
       ]
@@ -278,7 +278,7 @@
     "@protobufjs/utf8@1.1.2": {
       "integrity": "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug=="
     },
-    "@trpc/client@11.18.0_@trpc+server@11.18.0_typescript@7.0.2": {
+    "@trpc/client@11.18.0_@trpc+server@11.18.0__typescript@7.0.2_typescript@7.0.2": {
       "integrity": "sha512-wOqeg3Fvl25V1ZisQhUD3K8G60ZJDlSGJNSyeXrLH24xAo5w6GSR2Kzb1cSNY9Y+IQ2YZvYGZstBU+V/ulo/ow==",
       "dependencies": [
         "@trpc/server",
@@ -924,7 +924,7 @@
       "jsr:@deno/dnt@0.44.0",
       "jsr:@std/assert@^1.0.19",
       "jsr:@uri/inject@0.0.2",
-      "jsr:@uri/typed-api@0.0.11",
+      "jsr:@uri/typed-api@0.0.16",
       "npm:@instantdb/admin@1.0.65",
       "npm:@libsql/client@0.14",
       "npm:@uriv/chaff@~0.4.25",

@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: "deno"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    cooldown:
+      default-days: 0
+    open-pull-requests-limit: 10
+    allow:
+      - dependency-name: "@uri/*"
+      - dependency-name: "@uriv/*"
+      - dependency-name: "@alice-and-bot/*"
+      - dependency-name: "@prompt2bot/*"
+      - dependency-name: "@supergreen/*"
+      - dependency-name: "gamla"
+      - dependency-name: "rmmbr"
+      - dependency-name: "safescript"
+      - dependency-name: "silly-nlp"

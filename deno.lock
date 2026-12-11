@@ -25,7 +25,7 @@
     "npm:@libsql/client@0.14": "0.14.0",
     "npm:@trpc/client@^11.18.0": "11.18.0_@trpc+server@11.18.0_typescript@7.0.2",
     "npm:@trpc/server@^11.18.0": "11.18.0_typescript@7.0.2",
-    "npm:@uriv/chaff@~0.4.6": "0.4.6",
+    "npm:@uriv/chaff@~0.4.25": "0.4.25",
     "npm:event-source-polyfill@^1.0.31": "1.0.31",
     "npm:gamla@124.0.0": "124.0.0",
     "npm:open@^10.2.0": "10.2.0",
@@ -132,15 +132,14 @@
         "node-fetch@2.7.0"
       ]
     },
-    "@google/genai@2.32.0": {
-      "integrity": "sha512-60c79uXpR0a47bmGqDxbXEBuQUalNmwo5mx5kqb91jIW4FoqpsLSt86DeVhRhtH5+s/16Wqxt3sXzFQn2U1OHQ==",
+    "@google/genai@3.9.0": {
+      "integrity": "sha512-IJmV+iCOjuV41C96fj/liWrCoFNH0rb894MP05fHitAfTBOrGGlt3hNSW1wQiTDHwmBDN+XyQzd66eGzFtub2A==",
       "dependencies": [
         "google-auth-library",
         "p-retry",
         "protobufjs",
         "ws"
-      ],
-      "scripts": true
+      ]
     },
     "@instantdb/admin@1.0.65": {
       "integrity": "sha512-g/A6JgkLhHoRswx2uU7oCk2iJ93+DxBw84867IIdckYv2UTngQ65gNiJhbdWbZ4S5cD1+NMWCPXZBbQilVNHGw==",
@@ -416,8 +415,8 @@
       "os": ["win32"],
       "cpu": ["x64"]
     },
-    "@uriv/chaff@0.4.6": {
-      "integrity": "sha512-KJiGxA67dlSQ9UXmH1r30zHj10rdMm2WrQKo13/siGKkQqRHOpP0t6wtqnLznIDVIvCDdIsAI5H5m4ZBqrtsIw==",
+    "@uriv/chaff@0.4.25": {
+      "integrity": "sha512-7qQCcsWoZMgq2hBjtDcFAhvIs3nIekQ8DIF07b0E2LB/cm0pDBbG5ZJC+ms4AM3ayZqG9ekpt8ZUvhtk//xbPA==",
       "dependencies": [
         "@anthropic-ai/sdk",
         "@google/genai",
@@ -563,8 +562,8 @@
     "form-data-encoder@1.7.2": {
       "integrity": "sha512-qfqtYan3rxrnCk1VYaA4H+Ms9xdpPqvLZa6xmMgFvhO32x7/3J/ExcTd6qpxM0vH2GdMI+poehyBZvqfMTto8A=="
     },
-    "form-data@4.0.6": {
-      "integrity": "sha512-vKatAh4SlVfgbv+YtmhiRjhEMJsYpsG1Y2rMQtR+SVSbytsSD1YGzDIcrAJmdFec88u/+VoGmxnl+80gL1tRCQ==",
+    "form-data@4.0.7": {
+      "integrity": "sha512-ih1mhUKO67ZUiadFzRnVmvt++G5h/Cvz2+NBUrxB9ll8z89J3sTnvxRWFXPNttCUE0+XYUnWm8zrBx2xJ89J5g==",
       "dependencies": [
         "asynckit",
         "combined-stream",
@@ -928,7 +927,7 @@
       "jsr:@uri/typed-api@0.0.11",
       "npm:@instantdb/admin@1.0.65",
       "npm:@libsql/client@0.14",
-      "npm:@uriv/chaff@~0.4.6",
+      "npm:@uriv/chaff@~0.4.25",
       "npm:gamla@124.0.0",
       "npm:zod@3.25.57"
     ]

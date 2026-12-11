@@ -16,7 +16,7 @@
     "gamla": "npm:gamla@124.0.0",
     "@deno/dnt": "jsr:@deno/dnt@0.44.0",
     "@uri/inject": "jsr:@uri/inject@0.0.2",
-    "@uri/typed-api": "jsr:@uri/typed-api@0.0.11",
+    "@uri/typed-api": "jsr:@uri/typed-api@0.0.16",
     "@uriv/chaff": "npm:@uriv/chaff@^0.4.25",
     "zod": "npm:zod@3.25.57",
     "@instantdb/admin": "npm:@instantdb/admin@1.0.65",

@@ -27,7 +27,7 @@
     "npm:@trpc/server@^11.18.0": "11.18.0_typescript@7.0.2",
     "npm:@uriv/chaff@~0.4.25": "0.4.25",
     "npm:event-source-polyfill@^1.0.31": "1.0.31",
-    "npm:gamla@124.0.0": "124.0.0",
+    "npm:gamla@135.0.0": "135.0.0",
     "npm:open@^10.2.0": "10.2.0",
     "npm:superjson@^2.2.6": "2.2.6",
     "npm:temporal-polyfill@~0.3.2": "0.3.2",
@@ -130,6 +130,16 @@
         "form-data-encoder",
         "formdata-node",
         "node-fetch@2.7.0"
+      ]
+    },
+    "@deno/shim-deno-test@0.5.0": {
+      "integrity": "sha512-4nMhecpGlPi0cSzT67L+Tm+GOJqvuk8gqHBziqcUQOarnuIax1z96/gJHCSIz2Z0zhxE6Rzwb3IZXPtFh51j+w=="
+    },
+    "@deno/shim-deno@0.18.2": {
+      "integrity": "sha512-oQ0CVmOio63wlhwQF75zA4ioolPvOwAoK0yuzcS5bDC1JUvH3y1GS8xPh8EOpcoDQRU4FTG8OQfxhpR+c6DrzA==",
+      "dependencies": [
+        "@deno/shim-deno-test",
+        "which"
       ]
     },
     "@google/genai@3.9.0": {
@@ -588,9 +598,10 @@
     "function-bind@1.1.2": {
       "integrity": "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA=="
     },
-    "gamla@124.0.0": {
-      "integrity": "sha512-LYU7xy9QlSpmtdXtphxeGb0XlFXGbYkYcUUXSWNLu4CZjHQnyFAecp0U6fwGP0byTsgrQPsn74WrRCOU/pCU0g==",
+    "gamla@135.0.0": {
+      "integrity": "sha512-gEo3QKndI09WfX71IB5Yiz/ql7wPNxRUmOqMsrPTVqKLHaLy/iiTQ5o8ZXvdZKqRbN74C+0w9ZlyIS8Ua3GUoA==",
       "dependencies": [
+        "@deno/shim-deno",
         "stable-hash"
       ]
     },
@@ -693,6 +704,9 @@
       "dependencies": [
         "is-inside-container"
       ]
+    },
+    "isexe@3.1.5": {
+      "integrity": "sha512-6B3tLtFqtQS4ekarvLVMZ+X+VlvQekbe4taUkf/rhVO3d/h0M2rfARm/pXLcPEsjjMsFgrFgSrhQIxcSVrBz8w=="
     },
     "js-base64@3.9.3": {
       "integrity": "sha512-uwYQp+VJ38FVvtim6qNbit6e9uT6dwWQ4Y1+H9TxhW5hcHjpHwoxlR0nMpqUmIFOmu4VqMxwdJA88gIVuZJQ/g=="
@@ -906,6 +920,13 @@
         "webidl-conversions"
       ]
     },
+    "which@4.0.0": {
+      "integrity": "sha512-GlaYyEb07DPxYCKhKzplCWBJtvxZcZMrL+4UkrTSJHHPyZU4mYYTv3qaOe77H7EODLSSopAUFAc6W8U4yqvscg==",
+      "dependencies": [
+        "isexe"
+      ],
+      "bin": true
+    },
     "ws@8.21.3": {
       "integrity": "sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw=="
     },
@@ -928,7 +949,7 @@
       "npm:@instantdb/admin@1.0.65",
       "npm:@libsql/client@0.14",
       "npm:@uriv/chaff@~0.4.25",
-      "npm:gamla@124.0.0",
+      "npm:gamla@135.0.0",
       "npm:zod@3.25.57"
     ]
   }

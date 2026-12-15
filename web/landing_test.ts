@@ -168,7 +168,7 @@ Deno.test("GET /sitemap.xml returns application/xml with landing and docs URLs",
   assertStringIncludes(body, "<loc>https://anomalisa.uriv.me/docs</loc>");
 });
 
-Deno.test("web/docs.html documents captureClientErrors, curl JSON-RPC, and accurate thresholds in image alt", async () => {
+Deno.test("web/docs.html documents captureClientErrors, raw HTTP curl, and accurate thresholds in image alt", async () => {
   const html = await Deno.readTextFile(
     new URL("./docs.html", import.meta.url),
   );

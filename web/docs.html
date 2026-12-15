@@ -389,16 +389,16 @@
         </tr>
       </table>
 
-      <h2>Raw HTTP / JSON-RPC (curl)</h2>
+      <h2>Raw HTTP (curl)</h2>
       <p>
-        You can call the JSON-RPC endpoint directly from any language or shell
+        You can call the HTTP endpoint directly from any language or shell
         without installing an SDK:
       </p>
       <div class="code-block">
         curl -X POST https://anomalisa.uriv.me \<br />
         &nbsp;&nbsp;-H <span class="str">"Content-Type: application/json"</span>
         \<br />
-        &nbsp;&nbsp;-d <span class="str">'{"jsonrpc":"2.0","id":1,"method":"sendEvent","params":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'</span>
+        &nbsp;&nbsp;-d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'</span>
       </div>
 
       <h2>How detection works</h2>

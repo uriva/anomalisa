@@ -404,6 +404,93 @@
       color: #888;
       margin-top: 0.5rem;
     }
+    .token-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.75rem;
+    }
+    .btn-copy {
+      background: #222;
+      color: #ccc;
+      border: 1px solid #333;
+      padding: 0.25rem 0.6rem;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.78rem;
+      font-family: monospace;
+    }
+    .btn-copy:hover {
+      background: #2e2e2e;
+      color: #fff;
+      border-color: #444;
+    }
+    .quickstart-card {
+      background: #141414;
+      border: 1px solid #222;
+      border-radius: 8px;
+      padding: 1rem;
+      margin-bottom: 2rem;
+    }
+    .quickstart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.4rem;
+    }
+    .quickstart-header h2 {
+      margin-bottom: 0;
+    }
+    .quickstart-tabs {
+      display: flex;
+      gap: 0.25rem;
+      margin-top: 0.75rem;
+    }
+    .quickstart-tab {
+      background: #1a1a1a;
+      color: #888;
+      border: 1px solid #262626;
+      border-bottom: none;
+      padding: 0.3rem 0.7rem;
+      border-radius: 4px 4px 0 0;
+      cursor: pointer;
+      font-size: 0.78rem;
+      font-family: monospace;
+    }
+    .quickstart-tab:hover {
+      color: #ccc;
+    }
+    .quickstart-tab.active {
+      background: #0d0d0d;
+      color: #fff;
+      border-color: #333;
+    }
+    .quickstart-code-wrap {
+      background: #0d0d0d;
+      border: 1px solid #262626;
+      border-radius: 0 6px 6px 6px;
+      padding: 0.75rem 0.85rem;
+      overflow-x: auto;
+    }
+    .quickstart-code {
+      font-family: monospace;
+      font-size: 0.78rem;
+      line-height: 1.55;
+      color: #d4d4d8;
+      white-space: pre;
+      margin: 0;
+    }
+    .quickstart-hint {
+      margin-top: 0.65rem;
+      font-size: 0.8rem;
+      color: #777;
+    }
+    .quickstart-hint strong {
+      color: #bbb;
+      font-weight: 500;
+    }
     </style>
   </head>
   <body>
@@ -419,6 +506,48 @@
 
     const render = (html) => {
       app.innerHTML = html;
+    };
+
+    const escapeHtml = (str) =>
+      String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+
+    const copyToClipboard = async (text, btn, onCopied) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        const prev = btn.dataset.copyLabel || btn.textContent;
+        btn.dataset.copyLabel = prev;
+        btn.textContent = "Copied!";
+        onCopied?.();
+        clearTimeout(Number(btn.dataset.copyTimer || 0));
+        btn.dataset.copyTimer = String(
+          setTimeout(() => {
+            if (btn.isConnected) btn.textContent = prev;
+          }, 1500),
+        );
+      } catch (e) {
+        captureClientError(e, { action: "copy_to_clipboard" });
+      }
+    };
+
+    const quickstartEndpointUrl = () =>
+      apiUrl && apiUrl.startsWith("http")
+        ? `${apiUrl}/`
+        : "https://anomalisa.uriv.me/";
+
+    const buildQuickstartSnippets = (token) => {
+      const curlBody = JSON.stringify({
+        endpoint: "sendEvent",
+        payload: { token, userId: "user-1", eventName: "signup" },
+      }).replaceAll("'", "'\\''");
+      return {
+        curl: `curl -X POST ${quickstartEndpointUrl()} \\\n  -H "Content-Type: application/json" \\\n  -d '${curlBody}'`,
+        js: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nawait sendEvent({\n  token: ${JSON.stringify(token)},\n  userId: "user-1",\n  eventName: "signup",\n});`,
+      };
     };
 
     const isIgnoredClientError = (reason) => {
@@ -632,6 +761,13 @@
     let selectedProjectId = null;
     let projects = [];
     let eventCountsCache = {};
+    let unsubscribeProjects = null;
+    const stopProjectsSubscription = () => {
+      if (unsubscribeProjects) {
+        unsubscribeProjects();
+        unsubscribeProjects = null;
+      }
+    };
     let billingStatus = null;
     let billingBanner = null;
     const urlParams = new URLSearchParams(window.location.search);
@@ -841,6 +977,7 @@
     };
 
     const renderProjectList = () => {
+      stopProjectsSubscription();
       render(`
       <div class="app-container">
         <div class="header">
@@ -850,7 +987,7 @@
             <button class="btn-secondary" id="logout">Sign out</button>
           </div>
         </div>
-        <p class="muted" style="margin-bottom:1rem">${currentUser.email}</p>
+        <p class="muted" style="margin-bottom:1rem">${escapeHtml(currentUser.email)}</p>
 
         <div id="billing-card-container"></div>
 
@@ -873,6 +1010,7 @@
       document.getElementById("logout").addEventListener(
         "click",
         () => {
+          stopProjectsSubscription();
           if (window.posthog) window.posthog.reset();
           authenticatedCaptured = false;
           billingStatus = null;
@@ -900,44 +1038,48 @@
             if (window.posthog) {
               window.posthog.capture("project_created", { projectId, name });
             }
-            document.getElementById("project-name").value = "";
-            document.getElementById("create-msg").textContent = "Created!";
-            setTimeout(() => {
-              document.getElementById("create-msg").textContent = "";
-            }, 2000);
+            if (!projects.some((p) => p.id === projectId)) {
+              projects = [...projects, { id: projectId, name, token }];
+            }
+            selectedProjectId = projectId;
+            renderProjectDetail();
           } catch (e) {
             captureClientError(e, { action: "create_project" });
-            document.getElementById("create-msg").textContent = e.message;
+            const msgEl = document.getElementById("create-msg");
+            if (msgEl) msgEl.textContent = e.message;
           }
         },
       );
 
-      db.subscribeQuery({
+      unsubscribeProjects = db.subscribeQuery({
         projects: { $: { where: { "owner.id": currentUser.id } } },
       }, (resp) => {
+        const listEl = document.getElementById("projects-list");
         if (resp.error) {
-          document.getElementById("projects-list").innerHTML =
-            `<p class="muted">${resp.error.message}</p>`;
+          if (listEl) {
+            listEl.innerHTML =
+              `<p class="muted">${escapeHtml(resp.error.message)}</p>`;
+          }
           return;
         }
         projects = resp.data?.projects ?? [];
+        if (!listEl || selectedProjectId) return;
         if (projects.length === 0) {
-          document.getElementById("projects-list").innerHTML =
-            "<p class='muted'>No projects yet.</p>";
+          listEl.innerHTML = "<p class='muted'>No projects yet.</p>";
           return;
         }
 
-        document.getElementById("projects-list").innerHTML = projects
+        listEl.innerHTML = projects
           .map((p) => `
-        <div class="card" data-id="${p.id}">
+        <div class="card" data-id="${escapeHtml(p.id)}">
           <div class="project-row">
-            <strong>${p.name}</strong>
-            <span class="project-meta" data-token="${p.token}">...</span>
+            <strong>${escapeHtml(p.name)}</strong>
+            <span class="project-meta" data-token="${escapeHtml(p.token)}">...</span>
           </div>
         </div>
       `).join("");
 
-        document.querySelectorAll(".card[data-id]").forEach(
+        listEl.querySelectorAll(".card[data-id]").forEach(
           (card) => {
             card.addEventListener("click", () => {
               selectedProjectId = card.dataset.id;
@@ -956,9 +1098,9 @@
             (result) => {
               const events = result.events ?? {};
               eventCountsCache[p.token] = events;
-              const meta = document.querySelector(
-                `.project-meta[data-token="${p.token}"]`,
-              );
+              const meta = Array.from(
+                document.querySelectorAll(".project-meta"),
+              ).find((el) => el.dataset.token === p.token);
               if (!meta) return;
               const last = lastBucket(events);
               const eventNames = Object.keys(events);
@@ -978,6 +1120,14 @@
     const renderProjectDetail = () => {
       const project = projects.find((p) => p.id === selectedProjectId);
       if (!project) return renderProjectList();
+      stopProjectsSubscription();
+
+      const cachedEvents = eventCountsCache[project.token];
+      const hasCachedEvents = Boolean(
+        cachedEvents && Object.keys(cachedEvents).length > 0,
+      );
+      const quickstartSnippets = buildQuickstartSnippets(project.token);
+      let activeQuickstartTab = "curl";
 
       render(`
       <div class="app-container">
@@ -989,18 +1139,38 @@
           </div>
         </div>
 
-        <h2 style="margin-bottom:0.25rem;font-size:1.3rem;color:#fff">${project.name}</h2>
-        <p class="muted" style="margin-bottom:0.75rem">
-          <span class="muted">Token:</span> <span class="token">${project.token}</span>
-        </p>
+        <h2 style="margin-bottom:0.25rem;font-size:1.3rem;color:#fff">${escapeHtml(project.name)}</h2>
+        <div class="token-row">
+          <span class="muted">Token:</span>
+          <span class="token">${escapeHtml(project.token)}</span>
+          <button class="btn-copy" id="copy-token" type="button">Copy</button>
+        </div>
         <p class="muted" id="last-event" style="margin-bottom:0.5rem">...</p>
         <p class="muted" id="test-anomaly-msg" style="margin-bottom:1.5rem"></p>
+
+        <div class="quickstart-card" id="quickstart-section"${
+        hasCachedEvents ? ' style="display:none"' : ""
+      }>
+          <div class="quickstart-header">
+            <h2>Quickstart</h2>
+            <button class="btn-copy" id="copy-quickstart" type="button">Copy</button>
+          </div>
+          <p class="muted">Send your first event to start building a baseline:</p>
+          <div class="quickstart-tabs">
+            <button class="quickstart-tab active" data-quickstart-tab="curl" type="button">curl</button>
+            <button class="quickstart-tab" data-quickstart-tab="js" type="button">JS / TS</button>
+          </div>
+          <div class="quickstart-code-wrap">
+            <pre class="quickstart-code" id="quickstart-code"></pre>
+          </div>
+          <p class="quickstart-hint">Or click <strong>Send Test Anomaly</strong> above to preview an alert email right now.</p>
+        </div>
 
         <div class="section">
           <h2>Webhook</h2>
           <div class="row">
             <input id="webhook-url" placeholder="https://example.com/webhook" value="${
-        project.webhookUrl ?? ""
+        escapeHtml(project.webhookUrl ?? "")
       }" />
             <button class="btn-app" id="save-webhook">Save</button>
           </div>
@@ -1022,7 +1192,7 @@
             <input id="alert-emails-input" placeholder="alice@company.com, oncall@company.com" autocomplete="off" />
             <button class="btn-app" id="save-alert-emails" type="button">Save</button>
           </div>
-          <p class="muted" id="alert-emails-msg">Additional recipients emailed alongside ${currentUser.email}.</p>
+          <p class="muted" id="alert-emails-msg">Additional recipients emailed alongside ${escapeHtml(currentUser.email)}.</p>
           <div id="emails-pro-gate"></div>
         </div>
 
@@ -1051,6 +1221,43 @@
         </div>
       </div>
     `);
+
+      const quickstartCodeEl = document.getElementById("quickstart-code");
+      quickstartCodeEl.textContent = quickstartSnippets[activeQuickstartTab];
+
+      const copyTokenBtn = document.getElementById("copy-token");
+      copyTokenBtn.addEventListener("click", () => {
+        copyToClipboard(project.token, copyTokenBtn, () => {
+          window.posthog?.capture("token_copied", { projectId: project.id });
+        });
+      });
+
+      const copyQuickstartBtn = document.getElementById("copy-quickstart");
+      copyQuickstartBtn.addEventListener("click", () => {
+        copyToClipboard(
+          quickstartSnippets[activeQuickstartTab],
+          copyQuickstartBtn,
+          () => {
+            window.posthog?.capture("quickstart_snippet_copied", {
+              projectId: project.id,
+              tab: activeQuickstartTab,
+            });
+          },
+        );
+      });
+
+      document.querySelectorAll(".quickstart-tab").forEach((tabBtn) => {
+        tabBtn.addEventListener("click", () => {
+          activeQuickstartTab = tabBtn.dataset.quickstartTab;
+          document.querySelectorAll(".quickstart-tab").forEach((btn) =>
+            btn.classList.toggle(
+              "active",
+              btn.dataset.quickstartTab === activeQuickstartTab,
+            )
+          );
+          quickstartCodeEl.textContent = quickstartSnippets[activeQuickstartTab];
+        });
+      });
 
       document.getElementById("back").addEventListener(
         "click",
@@ -1156,13 +1363,20 @@
         const events = result.events ?? {};
         eventCountsCache[project.token] = events;
 
+        const lastEventEl = document.getElementById("last-event");
+        if (!lastEventEl || selectedProjectId !== project.id) return;
+
         const last = lastBucket(events);
-        document.getElementById("last-event").textContent = last
+        lastEventEl.textContent = last
           ? "Last event: " + formatBucket(last) + " (" +
             timeAgo(last) + ")"
           : "No events yet";
 
         const names = Object.keys(events);
+        const quickstartEl = document.getElementById("quickstart-section");
+        if (quickstartEl) {
+          quickstartEl.style.display = names.length === 0 ? "" : "none";
+        }
         const chartsEl = document.getElementById("charts");
         if (names.length === 0) {
           chartsEl.innerHTML =
@@ -1175,11 +1389,11 @@
           return `
           <div class="chart-container">
             <div class="chart-label">
-              <span class="chart-event-name">${name}</span>
+              <span class="chart-event-name">${escapeHtml(name)}</span>
               <span class="chart-total">${total} total</span>
             </div>
             <div class="chart-wrap">
-              <canvas class="chart-canvas" data-event="${name}"></canvas>
+              <canvas class="chart-canvas" data-event="${escapeHtml(name)}"></canvas>
               <div class="chart-tooltip" style="display:none"></div>
             </div>
             <div class="chart-axis">
@@ -1212,6 +1426,7 @@
         }).catch(() => ({ anomalies: [] }));
         const anomalies = result.anomalies ?? [];
         const list = document.getElementById("anomalies-list");
+        if (!list || selectedProjectId !== project.id) return;
         if (anomalies.length === 0) {
           list.innerHTML = "<p class='muted'>No anomalies detected.</p>";
           return;
@@ -1231,13 +1446,13 @@
           anomalies.map((a) => `
             <tr>
               <td>${metricLabel(a.metric)}</td>
-              <td>${a.eventName}</td>
-              <td>${a.userId ?? "-"}</td>
-              <td>${a.bucket}</td>
-              <td>${a.expected}</td>
-              <td>${a.actual}</td>
-              <td>${a.zScore}</td>
-              <td>${new Date(a.detectedAt).toLocaleString()}</td>
+              <td>${escapeHtml(a.eventName)}</td>
+              <td>${escapeHtml(a.userId ?? "-")}</td>
+              <td>${escapeHtml(a.bucket)}</td>
+              <td>${escapeHtml(a.expected)}</td>
+              <td>${escapeHtml(a.actual)}</td>
+              <td>${escapeHtml(a.zScore)}</td>
+              <td>${escapeHtml(new Date(a.detectedAt).toLocaleString())}</td>
             </tr>
           `).join("")
         }
@@ -1554,6 +1769,7 @@
           startProCheckout(document.getElementById("upgrade-pro"));
         }
       } else {
+        stopProjectsSubscription();
         if (window.posthog) {
           window.posthog.reset();
         }

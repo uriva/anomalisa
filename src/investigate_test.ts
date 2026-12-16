@@ -12,6 +12,7 @@ import {
   buildIssueTitle,
   handleInvestigate,
   handleInvestigatePost,
+  parseAnomalies,
   renderNotFoundHtml,
   renderTokenFormHtml,
 } from "./investigate.ts";
@@ -345,6 +346,44 @@ Deno.test("buildIssueTitle and buildAgentPrompt format user spikes, drops, cappe
   );
   assertEquals(dropBody.includes("Recent Activity"), false);
   assertEquals(dropBody.includes("Baseline stats"), false);
+
+  const convAnomaly: Anomaly = {
+    projectId: testProjectId,
+    eventName: "Chat Message → Performed Search",
+    bucket: "2026-12-15T23",
+    expected: 80.4,
+    actual: 70.4,
+    zScore: 3.02,
+    metric: "conversionDrop",
+    detectedAt: "2026-12-16T03:00:00Z",
+    trend:
+      "4d conversion drop (295/419 users vs 962/1196 baseline) · downstream also affected: Got Video Result",
+  };
+  assertEquals(parseAnomalies(JSON.stringify([convAnomaly])).length, 1);
+  const convRecord: AlertFeedbackRecord = {
+    ...sampleRecord,
+    eventName: convAnomaly.eventName,
+    bucket: convAnomaly.bucket,
+    metric: "conversionDrop",
+    expected: 80.4,
+    actual: 70.4,
+    zScore: 3.02,
+    anomaliesJson: JSON.stringify([convAnomaly]),
+    historyJson: JSON.stringify({ counts: [], buckets: [] }),
+    statsJson: null,
+  };
+  assertEquals(
+    buildIssueTitle(convRecord),
+    "[Anomalisa] Conversion drop in Chat Message → Performed Search: 70.4% vs 80.4% expected (Tue Dec 15, 11pm–12am UTC)",
+  );
+  const convBody = buildAgentPrompt(convRecord, "find-scene");
+  assertStringIncludes(
+    convBody,
+    "| Conversion Drop | ▼ Drop | **70.4%** | 80.4% | -12% | `3.02` |",
+  );
+  assertStringIncludes(convBody, "70.4%** vs **80.4%**");
+  assertStringIncludes(convBody, "Chat Message");
+  assertStringIncludes(convBody, "Performed Search");
 });
 
 Deno.test("renderTokenFormHtml renders token input and escapes untrusted fields", () => {

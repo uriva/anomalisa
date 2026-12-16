@@ -88,4 +88,9 @@ export const metricLabel = (metric: Anomaly["metric"]) =>
     ? "Percentage Spike"
     : metric === "percentageDrop"
     ? "Percentage Drop"
+    : metric === "conversionDrop"
+    ? "Conversion Drop"
     : "Total Count";
+
+export const formatMetricValue = (metric: string, value: number): string =>
+  metric === "conversionDrop" ? `${value}%` : String(value);

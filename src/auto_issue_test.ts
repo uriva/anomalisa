@@ -167,6 +167,30 @@ Deno.test(
       zScore: 18.2,
       historyJson: JSON.stringify({ counts: [0, 1, 0, 1, 0, 25] }),
     });
+    const conversionRegression = makeRecord({
+      token: "t-conv",
+      eventName: "Chat Message → Performed Search",
+      bucket: "2026-12-15T23",
+      metric: "conversionDrop",
+      expected: 80.4,
+      actual: 70.4,
+      zScore: 3.1,
+      anomaliesJson: JSON.stringify([
+        {
+          projectId: testProjectId,
+          eventName: "Chat Message → Performed Search",
+          bucket: "2026-12-15T23",
+          expected: 80.4,
+          actual: 70.4,
+          zScore: 3.1,
+          metric: "conversionDrop",
+          detectedAt: "2026-12-16T03:00:00Z",
+          trend:
+            "4d conversion drop (295/419 users vs 962/1196 baseline) · downstream also affected: Got Video Result",
+        },
+      ]),
+      historyJson: JSON.stringify({ counts: [] }),
+    });
 
     const [
       errSelected,
@@ -175,6 +199,7 @@ Deno.test(
       dipSelected,
       errDropSelected,
       quotaSelected,
+      convSelected,
     ] = await Promise.all([
       decideAutoGithubIssues({
         projectName: "payments",
@@ -206,6 +231,11 @@ Deno.test(
         records: [quotaGuardrail],
         recentIssues: [],
       }),
+      decideAutoGithubIssues({
+        projectName: "find-scene",
+        records: [conversionRegression],
+        recentIssues: [],
+      }),
     ]);
 
     assertEquals(errSelected.map(({ token }) => token), ["t-err"]);
@@ -214,6 +244,7 @@ Deno.test(
     assertEquals(dipSelected, []);
     assertEquals(errDropSelected, []);
     assertEquals(quotaSelected, []);
+    assertEquals(convSelected.map(({ token }) => token), ["t-conv"]);
   },
 );
 

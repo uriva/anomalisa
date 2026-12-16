@@ -1,4 +1,5 @@
 import {
+  checkConversionDropsCron,
   checkEmptyBucketsCron,
   cleanExpiredDataCron,
   drainOutgoingAlertsCron,
@@ -31,6 +32,9 @@ const runScheduledJob = async (cron?: string): Promise<void> => {
     return;
   }
   if (cron === "0 3 * * *") {
+    await checkConversionDropsCron().catch((e) =>
+      console.error("Failed to check conversion drops:", e)
+    );
     await cleanExpiredDataCron();
     return;
   }

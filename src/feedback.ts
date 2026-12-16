@@ -1,5 +1,6 @@
 import { empty } from "gamla";
 import type { Anomaly } from "./anomaly.ts";
+import { formatMetricValue } from "./format.ts";
 import { centerPageStyles, escapeHtml, renderPage } from "./page.ts";
 import { getTurso } from "./turso.ts";
 
@@ -327,8 +328,8 @@ export const renderDetails = ({
     <div class="details">
       ${renderDetailRow("Event", eventName)}
       ${renderDetailRow("Bucket (UTC)", bucket)}
-      ${renderDetailRow("Expected", expected)}
-      ${renderDetailRow("Actual", actual)}
+      ${renderDetailRow("Expected", formatMetricValue(metric, expected))}
+      ${renderDetailRow("Actual", formatMetricValue(metric, actual))}
       ${renderDetailRow("Score (Z)", zScore)}
       ${renderDetailRow("Metric", metric)}
     </div>`;

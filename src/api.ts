@@ -31,6 +31,7 @@ export const apiDefinition = {
             "userSpike",
             "percentageSpike",
             "percentageDrop",
+            "conversionDrop",
           ]),
           userId: z.string().optional(),
         }),

@@ -4,6 +4,7 @@ import { type Anomaly, maxFiniteZScore, stdDev } from "./anomaly.ts";
 import {
   type BucketCount,
   formatBucket,
+  formatMetricValue,
   hourlySparkWindow,
   metricLabel,
   sparkText,
@@ -39,6 +40,7 @@ const anomalySchema = z.object({
     "userSpike",
     "percentageSpike",
     "percentageDrop",
+    "conversionDrop",
   ]),
   detectedAt: z.string(),
   userId: z.string().optional(),
@@ -83,6 +85,7 @@ const statRowSchema = z.object({
 type StatRow = z.infer<typeof statRowSchema>;
 
 type SignalRow = {
+  metric: string;
   label: string;
   actual: number;
   expected: number;
@@ -132,13 +135,20 @@ const anomalyKindLabel = ({
   actual,
   expected,
 }: Pick<AlertFeedbackRecord, "metric" | "actual" | "expected">): string =>
-  actual < expected ? "Drop" : metric === "userSpike" ? "User spike" : "Spike";
+  metric === "conversionDrop"
+    ? "Conversion drop"
+    : actual < expected
+    ? "Drop"
+    : metric === "userSpike"
+    ? "User spike"
+    : "Spike";
 
 const metricDisplay = (metric: string) =>
   metric === "totalCount" ||
     metric === "userSpike" ||
     metric === "percentageSpike" ||
-    metric === "percentageDrop"
+    metric === "percentageDrop" ||
+    metric === "conversionDrop"
     ? metricLabel(metric)
     : metric;
 
@@ -148,6 +158,7 @@ const toSignals = (
 ): SignalRow[] =>
   empty(anomalies)
     ? [{
+      metric: record.metric,
       label: metricDisplay(record.metric),
       actual: record.actual,
       expected: record.expected,
@@ -155,6 +166,7 @@ const toSignals = (
       ...(record.userId !== "_" ? { userId: record.userId } : {}),
     }]
     : map((a: Anomaly): SignalRow => ({
+      metric: a.metric,
       label: metricLabel(a.metric),
       actual: a.actual,
       expected: a.expected,
@@ -166,9 +178,9 @@ const toSignals = (
 const renderLeadSummary = (record: AlertFeedbackRecord): string =>
   `**${anomalyKindLabel(record)}** in ${
     inlineCode(record.eventName)
-  } during **${
-    formatBucket(record.bucket)
-  }** — **${record.actual}** vs **${record.expected}** expected (**${
+  } during **${formatBucket(record.bucket)}** — **${
+    formatMetricValue(record.metric, record.actual)
+  }** vs **${formatMetricValue(record.metric, record.expected)}** expected (**${
     formatChange(record.actual, record.expected)
   }**, z-score ${inlineCode(formatZScore(record.zScore))})${
     record.userId !== "_" ? ` for user ${inlineCode(record.userId)}` : ""
@@ -185,11 +197,11 @@ const renderTrends = (signals: SignalRow[]): string => {
 
 const renderSignalRow =
   (hasUser: boolean) =>
-  ({ label, actual, expected, zScore, userId }: SignalRow): string => {
+  ({ metric, label, actual, expected, zScore, userId }: SignalRow): string => {
     const dir = actual < expected ? "▼ Drop" : "▲ Spike";
-    const base = `| ${
-      escapeTablePipes(label)
-    } | ${dir} | **${actual}** | ${expected} | ${
+    const base = `| ${escapeTablePipes(label)} | ${dir} | **${
+      formatMetricValue(metric, actual)
+    }** | ${formatMetricValue(metric, expected)} | ${
       formatChange(actual, expected)
     } | ${inlineCode(formatZScore(zScore))} |`;
     return hasUser
@@ -305,10 +317,21 @@ const renderBaselineStatsDetails = (
   return `<details>\n<summary>Baseline stats (${stats.length} series)</summary>\n\n| Series | Mean | Std Dev | Samples (n) | Last Updated |\n| --- | ---: | ---: | ---: | --- |\n${rows}\n\n</details>`;
 };
 
+const renderConversionInvestigation = (eventName: string): string => {
+  const [sourceEvent, targetEvent] = eventName.split(" → ");
+  const transitionLabel = sourceEvent && targetEvent
+    ? `${inlineCode(sourceEvent)} → ${inlineCode(targetEvent)}`
+    : inlineCode(eventName);
+  return `### Investigation\n\n- [ ] Compare users completing ${transitionLabel} to pinpoint where users drop off before reaching the downstream step.\n- [ ] Check recent deploys, model/prompt changes, tool-call failures, or silent fallbacks between the two events.\n- [ ] Check downstream events noted above (if any) to separate root causes from cascading effects.`;
+};
+
 const renderInvestigationSection = (
   record: AlertFeedbackRecord,
   stats: StatRow[],
 ): string => {
+  if (record.metric === "conversionDrop") {
+    return renderConversionInvestigation(record.eventName);
+  }
   const hourKey = anomalyHourKey(record.bucket);
   const hourStat = stats.find(({ type, n }) => type === hourKey && n >= 2);
   const secondItem = record.userId !== "_"
@@ -345,9 +368,9 @@ const renderFooter = (
 };
 
 export const buildIssueTitle = (record: AlertFeedbackRecord): string =>
-  `[Anomalisa] ${
-    anomalyKindLabel(record)
-  } in ${record.eventName}: ${record.actual} vs ${record.expected} expected (${
+  `[Anomalisa] ${anomalyKindLabel(record)} in ${record.eventName}: ${
+    formatMetricValue(record.metric, record.actual)
+  } vs ${formatMetricValue(record.metric, record.expected)} expected (${
     formatBucket(record.bucket)
   })`;
 

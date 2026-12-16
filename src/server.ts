@@ -46,6 +46,7 @@ import {
   defaultPosthogHost,
   defaultPosthogKey,
 } from "./analytics.ts";
+import { checkAllConversionDrops } from "./conversionDrop.ts";
 import { initTursoSchema, withScopedTurso } from "./turso.ts";
 import { sendWebhook } from "./webhook.ts";
 import { handleFeedback } from "./feedback.ts";
@@ -533,6 +534,16 @@ export const checkEmptyBucketsCron = () =>
     for (const [projectId, anomalies] of Object.entries(anomaliesByProject)) {
       await notifyAnomalies(projectId, anomalies);
     }
+  });
+
+export const checkConversionDropsCron = () =>
+  withScopedTurso(async () => {
+    const anomaliesByProject = await checkAllConversionDrops();
+    await Promise.all(
+      Object.entries(anomaliesByProject).map(([projectId, anomalies]) =>
+        notifyAnomalies(projectId, anomalies)
+      ),
+    );
   });
 
 export const drainOutgoingAlertsCron = () =>

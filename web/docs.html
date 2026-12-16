@@ -322,7 +322,10 @@
         </tr>
         <tr>
           <td><code>metric</code></td>
-          <td>"totalCount" | "userSpike" | "percentageSpike" | "percentageDrop"</td>
+          <td>
+            "totalCount" | "userSpike" | "percentageSpike" | "percentageDrop" |
+            "conversionDrop"
+          </td>
           <td>Type of anomaly detected</td>
         </tr>
         <tr>
@@ -349,9 +352,9 @@
           <td><code>zScore</code></td>
           <td>number</td>
           <td>
-            Standard deviations from mean (overdispersed totalCount, userSpike),
-            -log10(p) (Poisson totalCount), or fractional change
-            (percentageSpike, percentageDrop)
+            Standard deviations from mean (overdispersed totalCount, userSpike,
+            conversionDrop), -log10(p) (Poisson totalCount), or fractional
+            change (percentageSpike, percentageDrop)
           </td>
         </tr>
         <tr>
@@ -410,7 +413,7 @@
           rel="noopener noreferrer"
         >Welford's online algorithm</a> baseline per event with
         <code>statsDecay = 0.98</code>, <code>minDataPoints = 3</code>, and
-        <code>minColdStartCount = 5</code>. Four metrics are tracked
+        <code>minColdStartCount = 5</code>. Five metrics are tracked
         independently:
       </p>
       <p>
@@ -446,6 +449,16 @@
         current-hour count exceeds it by <code>&gt; 3.5σ</code>
         (<code>minDataPoints = 3</code>, <code>count &gt;= 3</code>, and
         <code>count &gt;= 5</code> if <code>0 &lt; mean &lt; 1</code>).
+      </p>
+      <p>
+        <strong style="color: #ccc">Conversion drops (<code>conversionDrop</code>)</strong>
+        -- Zero-config cross-event funnel detection. Automatically discovers
+        strongly coupled event pairs (<code>A → B</code>, baseline conversion
+        <code>&ge; 25%</code>) from daily unique identified users and alerts
+        once daily when the 2–4 day conversion rate drops significantly below
+        the prior 14-day baseline (<code>z &le; -3.0</code> with Pearson
+        overdispersion adjustment, <code>&ge; 8</code> percentage points and
+        <code>&ge; 10%</code> relative drop, with root-cause deduplication).
       </p>
 
       <h2>Self-hosting</h2>

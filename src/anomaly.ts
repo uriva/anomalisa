@@ -758,6 +758,7 @@ export const getTrendIndication = async (
 };
 
 const attachTrendToAnomaly = async (anomaly: Anomaly): Promise<Anomaly> => {
+  if (anomaly.trend) return anomaly;
   const direction = anomalyDirection(anomaly);
   const trend = await getTrendIndication(
     anomaly.projectId,
@@ -767,7 +768,9 @@ const attachTrendToAnomaly = async (anomaly: Anomaly): Promise<Anomaly> => {
   return trend ? { ...anomaly, trend } : anomaly;
 };
 
-const storeAndFilter = async (anomalies: Anomaly[]): Promise<Anomaly[]> => {
+export const storeAndFilter = async (
+  anomalies: Anomaly[],
+): Promise<Anomaly[]> => {
   const anomaliesWithTrends = await Promise.all(
     anomalies.map(attachTrendToAnomaly),
   );

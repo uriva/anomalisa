@@ -65,6 +65,30 @@ export const withScopedTurso = <T>(fn: () => Promise<T>): Promise<T> => {
 export const getTurso = (): Client =>
   scopedTursoClient() ?? createTursoClient();
 
+export const conversionSchemaStatements: string[] = [
+  `CREATE INDEX IF NOT EXISTS idx_user_counts_project_bucket
+      ON user_counts (project_id, bucket);`,
+  `CREATE TABLE IF NOT EXISTS daily_event_users (
+      project_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      event_name TEXT NOT NULL,
+      user_count INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (project_id, day, event_name)
+    );`,
+  `CREATE TABLE IF NOT EXISTS daily_pair_users (
+      project_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      event_a TEXT NOT NULL,
+      event_b TEXT NOT NULL,
+      user_count INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (project_id, day, event_a, event_b)
+    );`,
+  `CREATE INDEX IF NOT EXISTS idx_daily_event_users_created ON daily_event_users (created_at);`,
+  `CREATE INDEX IF NOT EXISTS idx_daily_pair_users_created ON daily_pair_users (created_at);`,
+];
+
 export const initTursoSchema = () =>
   getTurso().batch([
     `CREATE TABLE IF NOT EXISTS counts (
@@ -202,6 +226,7 @@ export const initTursoSchema = () =>
       webhook_secret TEXT NOT NULL DEFAULT '',
       updated_at INTEGER NOT NULL
     );`,
+    ...conversionSchemaStatements,
   ], "write");
 
 const knownAdminNotifications = new Set<string>();

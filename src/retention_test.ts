@@ -81,6 +81,14 @@ Deno.test("buildRetentionBatch generates per-plan project deletes and global ttl
       sql: "DELETE FROM email_rate_limits WHERE expires_at < ?;",
       args: [fixedNowMs],
     },
+    {
+      sql: "DELETE FROM daily_event_users WHERE created_at < ?;",
+      args: [fixedNowMs - 30 * dayMs],
+    },
+    {
+      sql: "DELETE FROM daily_pair_users WHERE created_at < ?;",
+      args: [fixedNowMs - 30 * dayMs],
+    },
   ]);
 });
 
@@ -93,6 +101,14 @@ Deno.test("buildRetentionBatch still emits global deletes when no projects have 
     {
       sql: "DELETE FROM email_rate_limits WHERE expires_at < ?;",
       args: [fixedNowMs],
+    },
+    {
+      sql: "DELETE FROM daily_event_users WHERE created_at < ?;",
+      args: [fixedNowMs - 30 * dayMs],
+    },
+    {
+      sql: "DELETE FROM daily_pair_users WHERE created_at < ?;",
+      args: [fixedNowMs - 30 * dayMs],
     },
   ]);
 });

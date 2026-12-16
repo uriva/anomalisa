@@ -22,6 +22,7 @@ export type SqlStatement = {
 };
 
 const msPerDay = 24 * 60 * 60 * 1000;
+const dailyRollupRetentionDays = 30;
 
 const planRetentionDays: Record<Plan, RetentionDays> = {
   free: { countsDays: 7, anomaliesDays: 30 },
@@ -70,6 +71,14 @@ const globalRetentionStatements = (nowMs: number): SqlStatement[] => [
   {
     sql: "DELETE FROM email_rate_limits WHERE expires_at < ?;",
     args: [nowMs],
+  },
+  {
+    sql: "DELETE FROM daily_event_users WHERE created_at < ?;",
+    args: [nowMs - dailyRollupRetentionDays * msPerDay],
+  },
+  {
+    sql: "DELETE FROM daily_pair_users WHERE created_at < ?;",
+    args: [nowMs - dailyRollupRetentionDays * msPerDay],
   },
 ];
 

@@ -13,6 +13,7 @@ import {
   type BucketCount,
   bucketToMs,
   formatBucket,
+  formatMetricValue,
   hourlySparkWindow,
   hourMs,
   metricLabel,
@@ -272,11 +273,15 @@ const formatEventCard = (
             </td>
             <td style="padding: 0 8px; vertical-align: top; text-align: right; width: 70px;">
               <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; color: #64748b; margin-bottom: 2px;">Expected</div>
-              <div style="font-size: 13px; font-family: monospace; color: #475569;">${a.expected}</div>
+              <div style="font-size: 13px; font-family: monospace; color: #475569;">${
+    formatMetricValue(a.metric, a.expected)
+  }</div>
             </td>
             <td style="padding: 0; vertical-align: top; text-align: right; width: 70px;">
               <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; color: #64748b; margin-bottom: 2px;">Actual</div>
-              <div style="font-size: 13px; font-family: monospace; font-weight: 600; color: #0f172a;">${a.actual}</div>
+              <div style="font-size: 13px; font-family: monospace; font-weight: 600; color: #0f172a;">${
+    formatMetricValue(a.metric, a.actual)
+  }</div>
             </td>
           </tr>
         </table>
@@ -371,7 +376,11 @@ export const anomaliesHtml = (
           <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #64748b; line-height: 1.5; text-align: left;">
             <p style="margin: 0 0 6px 0;"><strong>Expected</strong> is the hourly baseline calculated using running historical data.</p>
             <p style="margin: 0 0 6px 0;"><strong>Actual</strong> is the recorded count during this hour.</p>
-            <p style="margin: 0;"><strong>Score (Z)</strong> indicates how many standard deviations the count is from the mean baseline.</p>
+            <p style="margin: 0;"><strong>Score (Z)</strong> indicates how many standard deviations the count is from the mean baseline.</p>${
+    anomalies.some(({ metric }) => metric === "conversionDrop")
+      ? `\n            <p style="margin: 6px 0 0 0;"><strong>Conversion Drop</strong> compares multi-day user conversion rates (Expected % vs Actual %) using an overdispersed z-score.</p>`
+      : ""
+  }
           </div>
         </div>
       </div>
@@ -435,9 +444,9 @@ const eventText = (
     : "";
   return `  ${primary.eventName}${
     sparklines[primary.eventName] ? ` ${sparklines[primary.eventName]}` : ""
-  } in ${
-    formatBucket(primary.bucket)
-  } — expected ${primary.expected}, got ${primary.actual}\n    ${
+  } in ${formatBucket(primary.bucket)} — expected ${
+    formatMetricValue(primary.metric, primary.expected)
+  }, got ${formatMetricValue(primary.metric, primary.actual)}\n    ${
     groups.map(labels).join(", ")
   }${feedbackLine}${githubIssueLine}`;
 };

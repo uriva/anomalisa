@@ -449,3 +449,32 @@ Deno.test("History (30h) sparkline renders zero-count percentageDrop bucket at e
   const text = anomaliesText([dropAnomaly], counts);
   assertStringIncludes(text, `${"▁".repeat(27)}▇█[▁]`);
 });
+
+Deno.test("email formatting renders conversionDrop rates as percentages and labels Conversion Drop", () => {
+  const convAnomaly: Anomaly = {
+    projectId: "proj1",
+    eventName: "Chat Message → Performed Search",
+    bucket: "2026-12-15T23",
+    expected: 80.4,
+    actual: 70.4,
+    zScore: 3.02,
+    metric: "conversionDrop",
+    detectedAt: "2026-12-16T03:00:00Z",
+    trend:
+      "4d conversion drop (295/419 users vs 962/1196 baseline) · downstream also affected: Got Video Result",
+  };
+  assertEquals(
+    batchSubject("myapp", [convAnomaly]),
+    "[myapp] Conversion Drop: Chat Message → Performed Search",
+  );
+  const html = anomaliesHtml("myapp", [convAnomaly]);
+  assertStringIncludes(html, "Conversion Drop");
+  assertStringIncludes(html, "80.4%");
+  assertStringIncludes(html, "70.4%");
+  assertStringIncludes(html, "downstream also affected: Got Video Result");
+  assertStringIncludes(html, "Conversion Drop</strong>");
+
+  const text = anomaliesText([convAnomaly]);
+  assertStringIncludes(text, "expected 80.4%, got 70.4%");
+  assertStringIncludes(text, "Conversion Drop (3.02)");
+});

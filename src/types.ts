@@ -2,7 +2,8 @@ export type Metric =
   | "totalCount"
   | "userSpike"
   | "percentageSpike"
-  | "percentageDrop";
+  | "percentageDrop"
+  | "conversionDrop";
 
 export type Anomaly = {
   projectId: string;

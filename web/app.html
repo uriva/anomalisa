@@ -1438,7 +1438,10 @@
             ? "% Spike"
             : m === "percentageDrop"
             ? "% Drop"
+            : m === "conversionDrop"
+            ? "Conversion Drop"
             : "Total Count";
+        const formatVal = (m, v) => m === "conversionDrop" ? `${v}%` : v;
         list.innerHTML = `
         <table class="anomaly-table">
           <tr><th>Type</th><th>Event</th><th>User</th><th>Bucket</th><th>Expected</th><th>Actual</th><th>Z</th><th>Detected</th></tr>
@@ -1449,8 +1452,8 @@
               <td>${escapeHtml(a.eventName)}</td>
               <td>${escapeHtml(a.userId ?? "-")}</td>
               <td>${escapeHtml(a.bucket)}</td>
-              <td>${escapeHtml(a.expected)}</td>
-              <td>${escapeHtml(a.actual)}</td>
+              <td>${escapeHtml(formatVal(a.metric, a.expected))}</td>
+              <td>${escapeHtml(formatVal(a.metric, a.actual))}</td>
               <td>${escapeHtml(a.zScore)}</td>
               <td>${escapeHtml(new Date(a.detectedAt).toLocaleString())}</td>
             </tr>

@@ -357,7 +357,7 @@ Deno.test("buildIssueTitle and buildAgentPrompt format user spikes, drops, cappe
     metric: "conversionDrop",
     detectedAt: "2026-12-16T03:00:00Z",
     trend:
-      "4d conversion drop (295/419 users vs 962/1196 baseline) · downstream also affected: Got Video Result",
+      "4d conversion drop (Dec 12–15 vs Nov 28–Dec 11): 295/419 user-days (73.8/d of 104.8/d, 380 users) vs 962/1196 baseline (68.7/d of 85.4/d, 1032 users) · downstream also affected: Got Video Result",
   };
   assertEquals(parseAnomalies(JSON.stringify([convAnomaly])).length, 1);
   const convRecord: AlertFeedbackRecord = {
@@ -374,9 +374,12 @@ Deno.test("buildIssueTitle and buildAgentPrompt format user spikes, drops, cappe
   };
   assertEquals(
     buildIssueTitle(convRecord),
-    "[Anomalisa] Conversion drop in Chat Message → Performed Search: 70.4% vs 80.4% expected (Tue Dec 15, 11pm–12am UTC)",
+    "[Anomalisa] Conversion drop in Chat Message → Performed Search: 70.4% vs 80.4% expected (Dec 12–15 UTC (4d))",
   );
   const convBody = buildAgentPrompt(convRecord, "find-scene");
+  assertStringIncludes(convBody, "during **Dec 12–15 UTC (4d)**");
+  assertEquals(convBody.includes("11pm–12am UTC"), false);
+  assertStringIncludes(convBody, "Bucket `2026-12-15T23`");
   assertStringIncludes(
     convBody,
     "| Conversion Drop | ▼ Drop | **70.4%** | 80.4% | -12% | `3.02` |",

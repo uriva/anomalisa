@@ -454,11 +454,13 @@
         <strong style="color: #ccc">Conversion drops (<code>conversionDrop</code>)</strong>
         -- Zero-config cross-event funnel detection. Automatically discovers
         strongly coupled event pairs (<code>A → B</code>, baseline conversion
-        <code>&ge; 25%</code>) from daily unique identified users and alerts
-        once daily when the 2–4 day conversion rate drops significantly below
-        the prior 14-day baseline (<code>z &le; -3.0</code> with Pearson
-        overdispersion adjustment, <code>&ge; 8</code> percentage points and
-        <code>&ge; 10%</code> relative drop, with root-cause deduplication).
+        <code>&ge; 25%</code>) from daily unique identified users (<code>&ge; 15</code>
+        distinct users) and alerts once daily when the 2–4 day conversion rate
+        drops significantly below the prior 14-day baseline (<code>z &le; -3.0</code>
+        using a two-way day + user-cluster overdispersed z-score,
+        <code>&ge; 8</code> percentage points and <code>&ge; 10%</code> relative
+        drop, skipping denominator-only cohort dilution when paired volume grows
+        and returning baseline converters stay healthy, with root-cause deduplication).
       </p>
 
       <h2>Self-hosting</h2>

@@ -1,6 +1,7 @@
 import { empty } from "gamla";
+import { z } from "zod/v4";
 import type { Anomaly } from "./anomaly.ts";
-import { formatMetricValue } from "./format.ts";
+import { formatAnomalyPeriod, formatMetricValue } from "./format.ts";
 import { centerPageStyles, escapeHtml, renderPage } from "./page.ts";
 import { getTurso } from "./turso.ts";
 
@@ -317,6 +318,17 @@ export const renderDetailRow = (label: string, val: string | number) => `
         <span class="val">${escapeHtml(val)}</span>
       </div>`;
 
+const firstTrendFromJson = (anomaliesJson: string): string | undefined => {
+  try {
+    const parsed = z
+      .array(z.object({ trend: z.string().optional() }))
+      .safeParse(JSON.parse(anomaliesJson));
+    return parsed.success ? parsed.data[0]?.trend : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export const renderDetails = ({
   eventName,
   bucket,
@@ -324,10 +336,18 @@ export const renderDetails = ({
   actual,
   zScore,
   metric,
+  anomaliesJson,
 }: AlertFeedbackRecord) => `
     <div class="details">
       ${renderDetailRow("Event", eventName)}
-      ${renderDetailRow("Bucket (UTC)", bucket)}
+      ${
+  renderDetailRow(
+    metric === "conversionDrop" ? "Window (UTC)" : "Bucket (UTC)",
+    metric === "conversionDrop"
+      ? formatAnomalyPeriod(metric, bucket, firstTrendFromJson(anomaliesJson))
+      : bucket,
+  )
+}
       ${renderDetailRow("Expected", formatMetricValue(metric, expected))}
       ${renderDetailRow("Actual", formatMetricValue(metric, actual))}
       ${renderDetailRow("Score (Z)", zScore)}

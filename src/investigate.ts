@@ -3,7 +3,7 @@ import { z } from "zod/v4";
 import { type Anomaly, maxFiniteZScore, stdDev } from "./anomaly.ts";
 import {
   type BucketCount,
-  formatBucket,
+  formatAnomalyPeriod,
   formatMetricValue,
   hourlySparkWindow,
   metricLabel,
@@ -175,10 +175,17 @@ const toSignals = (
       ...(a.trend ? { trend: a.trend } : {}),
     }))(anomalies);
 
+const formatRecordPeriod = (record: AlertFeedbackRecord): string =>
+  formatAnomalyPeriod(
+    record.metric,
+    record.bucket,
+    parseAnomalies(record.anomaliesJson)[0]?.trend,
+  );
+
 const renderLeadSummary = (record: AlertFeedbackRecord): string =>
   `**${anomalyKindLabel(record)}** in ${
     inlineCode(record.eventName)
-  } during **${formatBucket(record.bucket)}** — **${
+  } during **${formatRecordPeriod(record)}** — **${
     formatMetricValue(record.metric, record.actual)
   }** vs **${formatMetricValue(record.metric, record.expected)}** expected (**${
     formatChange(record.actual, record.expected)
@@ -371,7 +378,7 @@ export const buildIssueTitle = (record: AlertFeedbackRecord): string =>
   `[Anomalisa] ${anomalyKindLabel(record)} in ${record.eventName}: ${
     formatMetricValue(record.metric, record.actual)
   } vs ${formatMetricValue(record.metric, record.expected)} expected (${
-    formatBucket(record.bucket)
+    formatRecordPeriod(record)
   })`;
 
 export const buildAgentPrompt = (

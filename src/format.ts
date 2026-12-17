@@ -70,6 +70,50 @@ export const hourlySparkWindow = (
   };
 };
 
+const dayMs = 24 * hourMs;
+const parseUtcDay = (day: string) => new Date(`${day}T00:00:00Z`);
+const monthDayLabel = (d: Date) =>
+  `${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
+
+export const formatDayRange = (startDay: string, endDay: string): string => {
+  const start = parseUtcDay(startDay);
+  const end = parseUtcDay(endDay);
+  return startDay === endDay
+    ? monthDayLabel(start)
+    : start.getUTCFullYear() === end.getUTCFullYear() &&
+        start.getUTCMonth() === end.getUTCMonth()
+    ? `${months[start.getUTCMonth()]} ${start.getUTCDate()}–${end.getUTCDate()}`
+    : `${monthDayLabel(start)}–${monthDayLabel(end)}`;
+};
+
+export const formatConversionWindow = (
+  bucket: string,
+  trend?: string,
+): string => {
+  const targetDay = bucket.slice(0, 10);
+  const match = trend?.match(/^(\d+)d\b/);
+  const windowDays = match ? Number(match[1]) : 0;
+  if (windowDays >= 2) {
+    const startDay = new Date(
+      parseUtcDay(targetDay).getTime() - (windowDays - 1) * dayMs,
+    )
+      .toISOString()
+      .slice(0, 10);
+    return `${formatDayRange(startDay, targetDay)} UTC (${windowDays}d)`;
+  }
+  const d = parseUtcDay(targetDay);
+  return `${days[d.getUTCDay()]} ${monthDayLabel(d)} UTC`;
+};
+
+export const formatAnomalyPeriod = (
+  metric: string,
+  bucket: string,
+  trend?: string,
+): string =>
+  metric === "conversionDrop"
+    ? formatConversionWindow(bucket, trend)
+    : formatBucket(bucket);
+
 const hourLabel = (h: number) =>
   h === 0 ? "12am" : h < 12 ? `${h}am` : h === 12 ? "12pm" : `${h - 12}pm`;
 

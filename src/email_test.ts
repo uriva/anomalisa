@@ -450,7 +450,7 @@ Deno.test("History (30h) sparkline renders zero-count percentageDrop bucket at e
   assertStringIncludes(text, `${"▁".repeat(27)}▇█[▁]`);
 });
 
-Deno.test("email formatting renders conversionDrop rates as percentages and labels Conversion Drop", () => {
+Deno.test("email formatting renders conversionDrop rates as percentages, date window, and tailored footer", () => {
   const convAnomaly: Anomaly = {
     projectId: "proj1",
     eventName: "Chat Message → Performed Search",
@@ -461,7 +461,7 @@ Deno.test("email formatting renders conversionDrop rates as percentages and labe
     metric: "conversionDrop",
     detectedAt: "2026-12-16T03:00:00Z",
     trend:
-      "4d conversion drop (295/419 users vs 962/1196 baseline) · downstream also affected: Got Video Result",
+      "4d conversion drop (Dec 12–15 vs Nov 28–Dec 11): 295/419 user-days (73.8/d of 104.8/d, 380 users) vs 962/1196 baseline (68.7/d of 85.4/d, 1032 users) · downstream also affected: Got Video Result",
   };
   assertEquals(
     batchSubject("myapp", [convAnomaly]),
@@ -469,12 +469,26 @@ Deno.test("email formatting renders conversionDrop rates as percentages and labe
   );
   const html = anomaliesHtml("myapp", [convAnomaly]);
   assertStringIncludes(html, "Conversion Drop");
+  assertStringIncludes(html, "Window (UTC)");
+  assertStringIncludes(html, "Dec 12–15 UTC (4d)");
+  assertEquals(html.includes("Bucket (UTC)"), false);
+  assertEquals(html.includes("11pm–12am UTC"), false);
   assertStringIncludes(html, "80.4%");
   assertStringIncludes(html, "70.4%");
   assertStringIncludes(html, "downstream also affected: Got Video Result");
   assertStringIncludes(html, "Conversion Drop</strong>");
+  assertEquals(html.includes("is the hourly baseline"), false);
+  assertEquals(html.includes("recorded count during this hour"), false);
+
+  const mixedHtml = anomaliesHtml("myapp", [singleAnomaly, convAnomaly]);
+  assertStringIncludes(mixedHtml, "is the hourly baseline");
+  assertStringIncludes(mixedHtml, "Conversion Drop</strong>");
 
   const text = anomaliesText([convAnomaly]);
+  assertStringIncludes(text, "Dec 12–15 UTC (4d)");
+  assertEquals(text.includes("11pm–12am UTC"), false);
   assertStringIncludes(text, "expected 80.4%, got 70.4%");
   assertStringIncludes(text, "Conversion Drop (3.02)");
+  assertStringIncludes(text, "4d conversion drop (Dec 12–15 vs Nov 28–Dec 11)");
+  assertStringIncludes(text, "downstream also affected: Got Video Result");
 });

@@ -12,6 +12,7 @@ import {
 import {
   type BucketCount,
   bucketToMs,
+  formatAnomalyPeriod,
   formatBucket,
   formatMetricValue,
   hourlySparkWindow,
@@ -266,9 +267,11 @@ const formatEventCard = (
         <table style="width: 100%; border-collapse: collapse;">
           <tr>
             <td style="padding: 0; vertical-align: top;">
-              <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; color: #64748b; margin-bottom: 2px;">Bucket (UTC)</div>
+              <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; color: #64748b; margin-bottom: 2px;">${
+    a.metric === "conversionDrop" ? "Window (UTC)" : "Bucket (UTC)"
+  }</div>
               <div style="font-size: 13px; color: #334155; word-break: break-all; overflow-wrap: break-word;">${
-    formatBucket(a.bucket)
+    formatAnomalyPeriod(a.metric, a.bucket, a.trend)
   }</div>
             </td>
             <td style="padding: 0 8px; vertical-align: top; text-align: right; width: 70px;">
@@ -296,6 +299,29 @@ const formatEventCard = (
       ${formatFeedbackBar(token)}
       ${formatGithubIssueBar(token, createdIssue)}
     </div>`;
+};
+
+const renderFooterLegend = (anomalies: Anomaly[]): string => {
+  const hasHourly = anomalies.some(({ metric }) => metric !== "conversionDrop");
+  const hasConversion = anomalies.some(({ metric }) =>
+    metric === "conversionDrop"
+  );
+  return [
+    ...(hasHourly
+      ? [
+        `<p style="margin: 0 0 6px 0;"><strong>Expected</strong> is the hourly baseline calculated using running historical data.</p>`,
+        `<p style="margin: 0 0 6px 0;"><strong>Actual</strong> is the recorded count during this hour.</p>`,
+        `<p style="margin: 0;"><strong>Score (Z)</strong> indicates how many standard deviations the count is from the mean baseline.</p>`,
+      ]
+      : []),
+    ...(hasConversion
+      ? [
+        `<p style="margin: ${
+          hasHourly ? "6px" : "0"
+        } 0 0 0;"><strong>Conversion Drop</strong> compares multi-day same-day user conversion rates (Expected % vs Actual %) against the prior 14-day baseline using a two-way (day + user) overdispersed z-score.</p>`,
+      ]
+      : []),
+  ].join("\n            ");
 };
 
 export const anomaliesHtml = (
@@ -374,13 +400,7 @@ export const anomaliesHtml = (
           
           <!-- Footer info -->
           <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #64748b; line-height: 1.5; text-align: left;">
-            <p style="margin: 0 0 6px 0;"><strong>Expected</strong> is the hourly baseline calculated using running historical data.</p>
-            <p style="margin: 0 0 6px 0;"><strong>Actual</strong> is the recorded count during this hour.</p>
-            <p style="margin: 0;"><strong>Score (Z)</strong> indicates how many standard deviations the count is from the mean baseline.</p>${
-    anomalies.some(({ metric }) => metric === "conversionDrop")
-      ? `\n            <p style="margin: 6px 0 0 0;"><strong>Conversion Drop</strong> compares multi-day user conversion rates (Expected % vs Actual %) using an overdispersed z-score.</p>`
-      : ""
-  }
+            ${renderFooterLegend(anomalies)}
           </div>
         </div>
       </div>
@@ -422,6 +442,15 @@ const buildSparklines = (
     ),
   );
 
+const trendLines = (groups: Anomaly[]): string => {
+  const trends = [
+    ...new Set(
+      groups.map(({ trend }) => trend).filter((t): t is string => Boolean(t)),
+    ),
+  ];
+  return trends.map((t) => `\n    ${t}`).join("");
+};
+
 const eventText = (
   sparklines: Record<string, string>,
   feedbackTokens?: Record<string, string>,
@@ -444,11 +473,13 @@ const eventText = (
     : "";
   return `  ${primary.eventName}${
     sparklines[primary.eventName] ? ` ${sparklines[primary.eventName]}` : ""
-  } in ${formatBucket(primary.bucket)} — expected ${
+  } in ${
+    formatAnomalyPeriod(primary.metric, primary.bucket, primary.trend)
+  } — expected ${
     formatMetricValue(primary.metric, primary.expected)
   }, got ${formatMetricValue(primary.metric, primary.actual)}\n    ${
     groups.map(labels).join(", ")
-  }${feedbackLine}${githubIssueLine}`;
+  }${trendLines(groups)}${feedbackLine}${githubIssueLine}`;
 };
 
 export const anomaliesText = (

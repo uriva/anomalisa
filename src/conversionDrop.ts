@@ -1,5 +1,7 @@
+import type { Row } from "@libsql/client/web";
 import { empty, nonempty } from "gamla";
 import { storeAndFilter } from "./anomaly.ts";
+import { formatDayRange } from "./format.ts";
 import { conversionSchemaStatements, getTurso } from "./turso.ts";
 import type { Anomaly } from "./types.ts";
 
@@ -21,17 +23,49 @@ export type DailyPairRollup = {
   pairUsers: Array<{ eventA: string; eventB: string; userCount: number }>;
 };
 
+export type WindowUserStats = {
+  distinctUsers: number;
+  userDays: number;
+  convertedUserDays: number;
+  sumM2: number;
+  sumY2: number;
+  sumMY: number;
+};
+
+export type RegularCohortStats = {
+  distinctUsers: number;
+  baselineUserDays: number;
+  baselineConverted: number;
+  recentUserDays: number;
+  recentConverted: number;
+};
+
+export type PairWindowUserStats = {
+  baseline: WindowUserStats;
+  recent: WindowUserStats;
+  regularCohort: RegularCohortStats;
+};
+
 type CandidateWindow = {
   eventA: string;
   eventB: string;
   windowDays: number;
+  baselineStartDay: string;
+  baselineEndDay: string;
+  recentStartDay: string;
+  recentEndDay: string;
+  baselineActiveDays: number;
+  recentActiveDays: number;
   n0: number;
   c0: number;
   p0: number;
   n1: number;
   c1: number;
   p1: number;
+  phi: number;
   z: number;
+  baselineDistinctUsers?: number;
+  recentDistinctUsers?: number;
   downstream: string[];
 };
 
@@ -57,6 +91,10 @@ const transitiveMinBaselineRate = 0.8;
 const transitiveMaxDrop = 0.05;
 const maxEventsPerUserForFullPairing = 50;
 const rollupBatchChunkSize = 100;
+const minDistinctUsers = 15;
+const minBaselineCoverageForDistinctFloor = 0.8;
+const cohortDilutionMinRegularShare = 0.4;
+const cohortDilutionMaxRegularDrop = 0.04;
 
 const conversionExcludedKeywords = [
   "error",
@@ -271,8 +309,13 @@ const evaluateWindow = (
 
   const baselineActiveDays = baselineDays.filter(
     (d) => getCount(d, eventA) > 0,
-  );
-  if (baselineActiveDays.length < minBaselineDays) return null;
+  ).length;
+  if (baselineActiveDays < minBaselineDays) return null;
+
+  const recentActiveDays = recentDays.filter(
+    (d) => getCount(d, eventA) > 0,
+  ).length;
+  if (recentActiveDays === 0) return null;
 
   const n0 = sumEventAcrossDays(getCount, baselineDays, eventA);
   const n1 = sumEventAcrossDays(getCount, recentDays, eventA);
@@ -321,27 +364,278 @@ const evaluateWindow = (
     eventA,
     eventB,
     windowDays,
+    baselineStartDay: baselineDays[0],
+    baselineEndDay: baselineDays[baselineDays.length - 1],
+    recentStartDay: recentDays[0],
+    recentEndDay: recentDays[recentDays.length - 1],
+    baselineActiveDays,
+    recentActiveDays,
     n0,
     c0,
     p0,
     n1,
     c1,
     p1,
+    phi,
     z,
     downstream: [],
   };
 };
 
+export const pairWindowKey = (
+  eventA: string,
+  eventB: string,
+  windowDays: number,
+): string => `${eventA}\0${eventB}\0${windowDays}`;
+
+type UserWindowCounts = { bm: number; by: number; rm: number; ry: number };
+
+const emptyWindowUserStats = (): WindowUserStats => ({
+  distinctUsers: 0,
+  userDays: 0,
+  convertedUserDays: 0,
+  sumM2: 0,
+  sumY2: 0,
+  sumMY: 0,
+});
+
+const emptyRegularCohortStats = (): RegularCohortStats => ({
+  distinctUsers: 0,
+  baselineUserDays: 0,
+  baselineConverted: 0,
+  recentUserDays: 0,
+  recentConverted: 0,
+});
+
+const accumulateWindowUser = (
+  acc: WindowUserStats,
+  [m, y]: [number, number],
+): WindowUserStats =>
+  m > 0
+    ? {
+      distinctUsers: acc.distinctUsers + 1,
+      userDays: acc.userDays + m,
+      convertedUserDays: acc.convertedUserDays + y,
+      sumM2: acc.sumM2 + m * m,
+      sumY2: acc.sumY2 + y * y,
+      sumMY: acc.sumMY + m * y,
+    }
+    : acc;
+
+const accumulateRegularCohort = (
+  acc: RegularCohortStats,
+  { bm, by, rm, ry }: UserWindowCounts,
+): RegularCohortStats =>
+  bm >= 2 && by * 2 >= bm && rm > 0
+    ? {
+      distinctUsers: acc.distinctUsers + 1,
+      baselineUserDays: acc.baselineUserDays + bm,
+      baselineConverted: acc.baselineConverted + by,
+      recentUserDays: acc.recentUserDays + rm,
+      recentConverted: acc.recentConverted + ry,
+    }
+    : acc;
+
+export const buildPairWindowUserStats = ({
+  rows,
+  eventA,
+  eventB,
+  baselineDays,
+  recentDays,
+}: {
+  rows: Array<{ day: string; eventName: string; userId: string }>;
+  eventA: string;
+  eventB: string;
+  baselineDays: string[];
+  recentDays: string[];
+}): PairWindowUserStats => {
+  const baselineSet = new Set(baselineDays);
+  const recentSet = new Set(recentDays);
+  const dayUserFlags = new Map<string, { hasA: boolean; hasB: boolean }>();
+  rows
+    .filter(({ day, eventName, userId }) =>
+      userId !== "" &&
+      userId !== "anonymous" &&
+      (eventName === eventA || eventName === eventB) &&
+      (baselineSet.has(day) || recentSet.has(day))
+    )
+    .forEach(({ day, eventName, userId }) => {
+      const key = `${day}\0${userId}`;
+      const existing = dayUserFlags.get(key) ?? { hasA: false, hasB: false };
+      dayUserFlags.set(key, {
+        hasA: existing.hasA || eventName === eventA,
+        hasB: existing.hasB || eventName === eventB,
+      });
+    });
+
+  const perUser = new Map<string, UserWindowCounts>();
+  dayUserFlags.forEach(({ hasA, hasB }, key) => {
+    if (!hasA) return;
+    const splitIdx = key.indexOf("\0");
+    const day = key.slice(0, splitIdx);
+    const userId = key.slice(splitIdx + 1);
+    const prev = perUser.get(userId) ?? { bm: 0, by: 0, rm: 0, ry: 0 };
+    const conv = hasB ? 1 : 0;
+    perUser.set(
+      userId,
+      recentSet.has(day)
+        ? { ...prev, rm: prev.rm + 1, ry: prev.ry + conv }
+        : { ...prev, bm: prev.bm + 1, by: prev.by + conv },
+    );
+  });
+
+  const userEntries = [...perUser.values()];
+  return {
+    baseline: userEntries.reduce(
+      (acc, u) => accumulateWindowUser(acc, [u.bm, u.by]),
+      emptyWindowUserStats(),
+    ),
+    recent: userEntries.reduce(
+      (acc, u) => accumulateWindowUser(acc, [u.rm, u.ry]),
+      emptyWindowUserStats(),
+    ),
+    regularCohort: userEntries.reduce(
+      accumulateRegularCohort,
+      emptyRegularCohortStats(),
+    ),
+  };
+};
+
+export const userDesignEffect = (
+  {
+    distinctUsers,
+    userDays,
+    convertedUserDays,
+    sumM2,
+    sumY2,
+    sumMY,
+  }: WindowUserStats,
+  fullWindowUserDays: number,
+): number => {
+  if (userDays <= 0 || sumM2 <= userDays) return 1;
+  const maxDeff = Math.max(1, sumM2 / userDays);
+  const p = convertedUserDays / userDays;
+  const vBinom = (p * (1 - p)) / userDays;
+  const sumSq = Math.max(0, sumY2 - 2 * p * sumMY + p * p * sumM2);
+  const varCluster = distinctUsers > 1
+    ? (distinctUsers / (distinctUsers - 1)) * sumSq / (userDays * userDays)
+    : 0;
+  const rawDeff = distinctUsers <= 1 || vBinom <= 0
+    ? maxDeff
+    : Math.max(1, varCluster / vBinom);
+  const coverageScale = fullWindowUserDays > userDays
+    ? fullWindowUserDays / userDays
+    : 1;
+  return 1 + (rawDeff - 1) * coverageScale;
+};
+
+const isPureCohortDilution = (
+  candidate: CandidateWindow,
+  { regularCohort }: PairWindowUserStats,
+): boolean => {
+  const pairedDailyRecent = candidate.c1 / candidate.recentActiveDays;
+  const pairedDailyBaseline = candidate.c0 / candidate.baselineActiveDays;
+  if (pairedDailyRecent < pairedDailyBaseline) return false;
+  if (
+    regularCohort.distinctUsers < minDistinctUsers ||
+    regularCohort.baselineUserDays <= 0 ||
+    regularCohort.recentUserDays <= 0 ||
+    regularCohort.recentUserDays / candidate.n1 < cohortDilutionMinRegularShare
+  ) {
+    return false;
+  }
+  const baseRegRate = regularCohort.baselineConverted /
+    regularCohort.baselineUserDays;
+  const recentRegRate = regularCohort.recentConverted /
+    regularCohort.recentUserDays;
+  return baseRegRate - recentRegRate < cohortDilutionMaxRegularDrop;
+};
+
+const refineCandidateWithUserStats =
+  (userStats: PairWindowUserStats) =>
+  (candidate: CandidateWindow): CandidateWindow | null => {
+    if (
+      userStats.recent.userDays > 0 &&
+      userStats.recent.distinctUsers < minDistinctUsers
+    ) {
+      return null;
+    }
+    if (
+      userStats.baseline.userDays >=
+        candidate.n0 * minBaselineCoverageForDistinctFloor &&
+      userStats.baseline.distinctUsers < minDistinctUsers
+    ) {
+      return null;
+    }
+    const deff1 = userDesignEffect(userStats.recent, candidate.n1);
+    const deff0 = userStats.baseline.userDays > 0
+      ? userDesignEffect(userStats.baseline, candidate.n0)
+      : 1 + (deff1 - 1) * Math.max(1, candidate.n0 / Math.max(1, candidate.n1));
+    const pPool = (candidate.c0 + candidate.c1) / (candidate.n0 + candidate.n1);
+    const vTwoWay = pPool * (1 - pPool) *
+      ((candidate.phi + deff0 - 1) / candidate.n0 +
+        (candidate.phi + deff1 - 1) / candidate.n1);
+    if (vTwoWay <= 0) return null;
+    const z = (candidate.p1 - candidate.p0) / Math.sqrt(vTwoWay);
+    if (z > -conversionDropZThreshold) return null;
+    if (isPureCohortDilution(candidate, userStats)) return null;
+    return {
+      ...candidate,
+      z,
+      baselineDistinctUsers: userStats.baseline.userDays > 0
+        ? userStats.baseline.distinctUsers
+        : undefined,
+      recentDistinctUsers: userStats.recent.userDays > 0
+        ? userStats.recent.distinctUsers
+        : undefined,
+    };
+  };
+
 const evaluateOrderedPair = (
   targetDay: string,
   getCount: (day: string, eventName: string) => number,
   getPair: (day: string, a: string, b: string) => number,
+  userStatsByWindow?: Map<string, PairWindowUserStats>,
 ) =>
 ([eventA, eventB]: [string, string]): CandidateWindow | null =>
   conversionWindows
-    .map(evaluateWindow(targetDay, getCount, getPair)(eventA, eventB))
+    .map((windowDays) => {
+      const candidate = evaluateWindow(
+        targetDay,
+        getCount,
+        getPair,
+      )(eventA, eventB)(windowDays);
+      if (!candidate) return null;
+      const userStats = userStatsByWindow?.get(
+        pairWindowKey(eventA, eventB, windowDays),
+      );
+      return userStats
+        ? refineCandidateWithUserStats(userStats)(candidate)
+        : candidate;
+    })
     .find((candidate): candidate is CandidateWindow => candidate !== null) ??
     null;
+
+const findDailyRollupCandidates = ({
+  targetDay,
+  eventRows,
+  pairRows,
+}: {
+  targetDay: string;
+  eventRows: DailyEventRow[];
+  pairRows: DailyPairRow[];
+}): CandidateWindow[] => {
+  if (empty(eventRows) || empty(pairRows)) return [];
+  const eventLookup = buildDayEventLookup(eventRows);
+  const pairLookup = buildDayPairLookup(pairRows);
+  const getCount = eventCountOn(eventLookup);
+  const getPair = pairCountOn(eventLookup, pairLookup);
+  return uniqueOrderedPairs(pairRows).flatMap(([eventA, eventB]) =>
+    conversionWindows
+      .map(evaluateWindow(targetDay, getCount, getPair)(eventA, eventB))
+      .filter((c): c is CandidateWindow => c !== null)
+  );
+};
 
 const uniqueOrderedPairs = (
   pairRows: DailyPairRow[],
@@ -500,16 +794,41 @@ const pruneTransitiveDrops = (
   return [...bySource.values()].flatMap(pruneGroup);
 };
 
+const formatDailyAvg = (n: number): string => String(Math.round(n * 10) / 10);
+
+const formatUserCountSuffix = (count?: number): string =>
+  count !== undefined ? `, ${count} users` : "";
+
 const formatConversionTrend = ({
   windowDays,
+  baselineStartDay,
+  baselineEndDay,
+  recentStartDay,
+  recentEndDay,
+  baselineActiveDays,
+  recentActiveDays,
   c1,
   n1,
   c0,
   n0,
+  recentDistinctUsers,
+  baselineDistinctUsers,
   downstream,
 }: CandidateWindow): string => {
+  const recentRange = formatDayRange(recentStartDay, recentEndDay);
+  const baselineRange = formatDayRange(baselineStartDay, baselineEndDay);
+  const recentAvg = `${formatDailyAvg(c1 / recentActiveDays)}/d of ${
+    formatDailyAvg(n1 / recentActiveDays)
+  }/d`;
+  const baselineAvg = `${formatDailyAvg(c0 / baselineActiveDays)}/d of ${
+    formatDailyAvg(n0 / baselineActiveDays)
+  }/d`;
   const base =
-    `${windowDays}d conversion drop (${c1}/${n1} users vs ${c0}/${n0} baseline)`;
+    `${windowDays}d conversion drop (${recentRange} vs ${baselineRange}): ${c1}/${n1} user-days (${recentAvg}${
+      formatUserCountSuffix(recentDistinctUsers)
+    }) vs ${c0}/${n0} baseline (${baselineAvg}${
+      formatUserCountSuffix(baselineDistinctUsers)
+    })`;
   return nonempty(downstream)
     ? `${base} · downstream also affected: ${downstream.join(", ")}`
     : base;
@@ -534,12 +853,14 @@ export const detectConversionDrops = ({
   targetDay,
   eventRows,
   pairRows,
+  userStatsByWindow,
   nowMs,
 }: {
   projectId: string;
   targetDay: string;
   eventRows: DailyEventRow[];
   pairRows: DailyPairRow[];
+  userStatsByWindow?: Map<string, PairWindowUserStats>;
   nowMs?: number;
 }): Anomaly[] => {
   if (empty(eventRows) || empty(pairRows)) return [];
@@ -548,7 +869,7 @@ export const detectConversionDrops = ({
   const getCount = eventCountOn(eventLookup);
   const getPair = pairCountOn(eventLookup, pairLookup);
   const candidates = uniqueOrderedPairs(pairRows)
-    .map(evaluateOrderedPair(targetDay, getCount, getPair))
+    .map(evaluateOrderedPair(targetDay, getCount, getPair, userStatsByWindow))
     .filter((c): c is CandidateWindow => c !== null);
   if (empty(candidates)) return [];
   const detectedAt = new Date(nowMs ?? Date.now()).toISOString();
@@ -727,6 +1048,119 @@ const loadProjectRollups = async (
   };
 };
 
+const pairUserStatsQuery =
+  (projectId: string) =>
+  ({
+    eventA,
+    eventB,
+    baselineStartDay,
+    recentStartDay,
+    recentEndDay,
+  }: CandidateWindow) => ({
+    sql: `
+      WITH day_flags AS (
+        SELECT substr(bucket, 1, 10) AS day, user_id,
+          MAX(CASE WHEN event_name = ? THEN 1 ELSE 0 END) AS has_a,
+          MAX(CASE WHEN event_name = ? THEN 1 ELSE 0 END) AS has_b
+        FROM user_counts
+        WHERE project_id = ? AND bucket >= ? AND bucket <= ?
+          AND event_name IN (?, ?) AND user_id != '' AND user_id != 'anonymous'
+        GROUP BY day, user_id
+        HAVING has_a = 1
+      ),
+      user_agg AS (
+        SELECT user_id,
+          SUM(CASE WHEN day < ? THEN 1 ELSE 0 END) AS bm,
+          SUM(CASE WHEN day < ? THEN has_b ELSE 0 END) AS by,
+          SUM(CASE WHEN day >= ? THEN 1 ELSE 0 END) AS rm,
+          SUM(CASE WHEN day >= ? THEN has_b ELSE 0 END) AS ry
+        FROM day_flags
+        GROUP BY user_id
+      )
+      SELECT
+        COALESCE(SUM(CASE WHEN bm > 0 THEN 1 ELSE 0 END), 0) AS b_u,
+        COALESCE(SUM(bm), 0) AS b_m,
+        COALESCE(SUM(by), 0) AS b_y,
+        COALESCE(SUM(bm * bm), 0) AS b_m2,
+        COALESCE(SUM(by * by), 0) AS b_y2,
+        COALESCE(SUM(bm * by), 0) AS b_my,
+        COALESCE(SUM(CASE WHEN rm > 0 THEN 1 ELSE 0 END), 0) AS r_u,
+        COALESCE(SUM(rm), 0) AS r_m,
+        COALESCE(SUM(ry), 0) AS r_y,
+        COALESCE(SUM(rm * rm), 0) AS r_m2,
+        COALESCE(SUM(ry * ry), 0) AS r_y2,
+        COALESCE(SUM(rm * ry), 0) AS r_my,
+        COALESCE(SUM(CASE WHEN bm >= 2 AND by * 2 >= bm AND rm > 0 THEN 1 ELSE 0 END), 0) AS reg_u,
+        COALESCE(SUM(CASE WHEN bm >= 2 AND by * 2 >= bm AND rm > 0 THEN bm ELSE 0 END), 0) AS reg_bm,
+        COALESCE(SUM(CASE WHEN bm >= 2 AND by * 2 >= bm AND rm > 0 THEN by ELSE 0 END), 0) AS reg_by,
+        COALESCE(SUM(CASE WHEN bm >= 2 AND by * 2 >= bm AND rm > 0 THEN rm ELSE 0 END), 0) AS reg_rm,
+        COALESCE(SUM(CASE WHEN bm >= 2 AND by * 2 >= bm AND rm > 0 THEN ry ELSE 0 END), 0) AS reg_ry
+      FROM user_agg;`,
+    args: [
+      eventA,
+      eventB,
+      projectId,
+      `${baselineStartDay}T00`,
+      `${recentEndDay}T23`,
+      eventA,
+      eventB,
+      recentStartDay,
+      recentStartDay,
+      recentStartDay,
+      recentStartDay,
+    ],
+  });
+
+const parsePairUserStatsRow = (
+  row: Row,
+): PairWindowUserStats => ({
+  baseline: {
+    distinctUsers: Number(row.b_u),
+    userDays: Number(row.b_m),
+    convertedUserDays: Number(row.b_y),
+    sumM2: Number(row.b_m2),
+    sumY2: Number(row.b_y2),
+    sumMY: Number(row.b_my),
+  },
+  recent: {
+    distinctUsers: Number(row.r_u),
+    userDays: Number(row.r_m),
+    convertedUserDays: Number(row.r_y),
+    sumM2: Number(row.r_m2),
+    sumY2: Number(row.r_y2),
+    sumMY: Number(row.r_my),
+  },
+  regularCohort: {
+    distinctUsers: Number(row.reg_u),
+    baselineUserDays: Number(row.reg_bm),
+    baselineConverted: Number(row.reg_by),
+    recentUserDays: Number(row.reg_rm),
+    recentConverted: Number(row.reg_ry),
+  },
+});
+
+export const loadPairWindowUserStats = async (
+  projectId: string,
+  candidates: CandidateWindow[],
+): Promise<Map<string, PairWindowUserStats>> => {
+  if (empty(candidates)) return new Map();
+  const results = await getTurso().batch(
+    candidates.map(pairUserStatsQuery(projectId)),
+    "read",
+  );
+  return new Map(
+    candidates.flatMap(({ eventA, eventB, windowDays }, idx) => {
+      const row = results[idx]?.rows[0];
+      return row
+        ? [[
+          pairWindowKey(eventA, eventB, windowDays),
+          parsePairUserStatsRow(row),
+        ]]
+        : [];
+    }),
+  );
+};
+
 export const checkProjectConversionDrops = async (
   projectId: string,
   targetDay?: string,
@@ -747,11 +1181,22 @@ export const checkProjectConversionDrops = async (
     startDay,
     effectiveTargetDay,
   );
+  const rawCandidates = findDailyRollupCandidates({
+    targetDay: effectiveTargetDay,
+    eventRows,
+    pairRows,
+  });
+  if (empty(rawCandidates)) return [];
+  const userStatsByWindow = await loadPairWindowUserStats(
+    projectId,
+    rawCandidates,
+  );
   const candidates = detectConversionDrops({
     projectId,
     targetDay: effectiveTargetDay,
     eventRows,
     pairRows,
+    userStatsByWindow,
     nowMs: effectiveNowMs,
   });
   return empty(candidates) ? [] : await storeAndFilter(candidates);

@@ -6,10 +6,14 @@ import {
 import type { Anomaly } from "./types.ts";
 import {
   buildDailyPairRollup,
+  buildPairWindowUserStats,
   checkProjectConversionDrops,
   type DailyEventRow,
   type DailyPairRow,
   detectConversionDrops,
+  pairWindowKey,
+  type PairWindowUserStats,
+  userDesignEffect,
 } from "./conversionDrop.ts";
 import { getTurso, initTursoSchema } from "./turso.ts";
 
@@ -172,7 +176,7 @@ Deno.test("detectConversionDrops — catches 4d conversion drop amidst growing s
   assertStringIncludes(anomaly.trend ?? "", "4d conversion drop");
   assertStringIncludes(
     anomaly.trend ?? "",
-    "300/420 users vs 952/1190 baseline",
+    "4d conversion drop (Dec 12–15 vs Nov 28–Dec 11): 300/420 user-days (75/d of 105/d) vs 952/1190 baseline (68/d of 85/d)",
   );
   assertStringIncludes(
     anomaly.trend ?? "",
@@ -458,6 +462,439 @@ Deno.test("checkProjectConversionDrops — rolls up user_counts into Turso daily
       Date.UTC(2026, 11, 17, 3, 0, 0),
     );
     assertEquals(secondRun, []);
+  } finally {
+    await cleanupTestProject(projectId);
+  }
+});
+
+type RawDayUsers = {
+  day: string;
+  usersA: string[];
+  usersB: string[];
+};
+
+const summarizeDays = (
+  days: RawDayUsers[],
+  eventA: string,
+  eventB: string,
+): { eventRows: DailyEventRow[]; pairRows: DailyPairRow[]; rawRows: Array<{ day: string; eventName: string; userId: string }> } => {
+  const eventRows: DailyEventRow[] = [];
+  const pairRows: DailyPairRow[] = [];
+  const rawRows: Array<{ day: string; eventName: string; userId: string }> = [];
+  const [ka, kb] = eventA < eventB ? [eventA, eventB] : [eventB, eventA];
+  days.forEach(({ day, usersA, usersB }) => {
+    const setA = new Set(usersA);
+    const setB = new Set(usersB);
+    const both = [...setA].filter((u) => setB.has(u)).length;
+    eventRows.push(
+      { day, eventName: eventA, userCount: setA.size },
+      { day, eventName: eventB, userCount: setB.size },
+    );
+    pairRows.push({ day, eventA: ka, eventB: kb, userCount: both });
+    setA.forEach((userId) => rawRows.push({ day, eventName: eventA, userId }));
+    setB.forEach((userId) => rawRows.push({ day, eventName: eventB, userId }));
+  });
+  return { eventRows, pairRows, rawRows };
+};
+
+const buildUserStatsMap = (
+  rawRows: Array<{ day: string; eventName: string; userId: string }>,
+  eventA: string,
+  eventB: string,
+  allDays: string[],
+  windows: number[],
+): Map<string, PairWindowUserStats> =>
+  new Map(
+    windows.flatMap((w) => {
+      const recentDays = allDays.slice(-w);
+      const baselineDays = allDays.slice(-(w + 14), -w);
+      return [
+        [
+          pairWindowKey(eventA, eventB, w),
+          buildPairWindowUserStats({
+            rows: rawRows,
+            eventA,
+            eventB,
+            baselineDays,
+            recentDays,
+          }),
+        ],
+        [
+          pairWindowKey(eventB, eventA, w),
+          buildPairWindowUserStats({
+            rows: rawRows,
+            eventA: eventB,
+            eventB: eventA,
+            baselineDays,
+            recentDays,
+          }),
+        ],
+      ];
+    }),
+  );
+
+Deno.test("userDesignEffect — returns 1 for unique single-day users and > 2 for sticky repeated users", () => {
+  assertAlmostEquals(
+    userDesignEffect(
+      {
+        distinctUsers: 100,
+        userDays: 100,
+        convertedUserDays: 80,
+        sumM2: 100,
+        sumY2: 80,
+        sumMY: 80,
+      },
+      100,
+    ),
+    1,
+    1e-9,
+  );
+  const stickyDeff = userDesignEffect(
+    {
+      distinctUsers: 25,
+      userDays: 350,
+      convertedUserDays: 308,
+      sumM2: 25 * 14 * 14,
+      sumY2: 22 * 14 * 14,
+      sumMY: 22 * 14 * 14,
+    },
+    350,
+  );
+  assertEquals(stickyDeff > 2, true);
+});
+
+Deno.test("detectConversionDrops — suppresses repeated sticky-user denominator dilution (supergreen WhatsApp -> API false alarm)", () => {
+  const eventA = "WhatsApp Message Received";
+  const eventB = "API Request Incoming";
+  const stickyConverters = Array.from({ length: 22 }, (_, i) => `line_${i}`);
+  const stickyNonConverters = Array.from({ length: 3 }, (_, i) => `idle_${i}`);
+  const newConverters = ["new_conv_0", "new_conv_1"];
+  const newPassive = Array.from({ length: 6 }, (_, i) => `new_idle_${i}`);
+  const allDays = Array.from({ length: 18 }, (_, i) => utcDay(-17 + i));
+  const daySpecs: RawDayUsers[] = allDays.map((day, i) =>
+    i < 15
+      ? {
+        day,
+        usersA: [...stickyConverters, ...stickyNonConverters],
+        usersB: stickyConverters,
+      }
+      : {
+        day,
+        usersA: [
+          ...stickyConverters,
+          ...stickyNonConverters,
+          ...newConverters,
+          ...newPassive,
+        ],
+        usersB: [...stickyConverters, ...newConverters],
+      }
+  );
+  const { eventRows, pairRows, rawRows } = summarizeDays(
+    daySpecs,
+    eventA,
+    eventB,
+  );
+  const userStatsByWindow = buildUserStatsMap(
+    rawRows,
+    eventA,
+    eventB,
+    allDays,
+    [2, 3, 4],
+  );
+
+  const naiveResult = detectConversionDrops({
+    projectId: "proj_sg_naive",
+    targetDay: utcDay(0),
+    eventRows,
+    pairRows,
+    nowMs: Date.UTC(2026, 11, 16, 3, 0, 0),
+  });
+  assertEquals(naiveResult.length, 1);
+
+  const adjustedResult = detectConversionDrops({
+    projectId: "proj_sg_adj",
+    targetDay: utcDay(0),
+    eventRows,
+    pairRows,
+    userStatsByWindow,
+    nowMs: Date.UTC(2026, 11, 16, 3, 0, 0),
+  });
+  assertEquals(adjustedResult, []);
+});
+
+Deno.test("detectConversionDrops — suppresses scaled sticky cohort dilution when regular baseline converters remain healthy and paired volume grows", () => {
+  const eventA = "WhatsApp Message Received";
+  const eventB = "API Request Incoming";
+  const stickyConverters = Array.from({ length: 106 }, (_, i) => `line_${i}`);
+  const stickyIdle = Array.from({ length: 14 }, (_, i) => `idle_${i}`);
+  const newConverters = ["new_conv_0", "new_conv_1"];
+  const newPassive = Array.from({ length: 33 }, (_, i) => `new_idle_${i}`);
+  const allDays = Array.from({ length: 18 }, (_, i) => utcDay(-17 + i));
+  const daySpecs: RawDayUsers[] = allDays.map((day, i) =>
+    i < 15
+      ? {
+        day,
+        usersA: [...stickyConverters, ...stickyIdle],
+        usersB: stickyConverters,
+      }
+      : {
+        day,
+        usersA: [
+          ...stickyConverters,
+          ...stickyIdle,
+          ...newConverters,
+          ...newPassive,
+        ],
+        usersB: [...stickyConverters, ...newConverters],
+      }
+  );
+  const { eventRows, pairRows, rawRows } = summarizeDays(
+    daySpecs,
+    eventA,
+    eventB,
+  );
+  const userStatsByWindow = buildUserStatsMap(
+    rawRows,
+    eventA,
+    eventB,
+    allDays,
+    [2, 3, 4],
+  );
+
+  const result = detectConversionDrops({
+    projectId: "proj_sg_scaled",
+    targetDay: utcDay(0),
+    eventRows,
+    pairRows,
+    userStatsByWindow,
+    nowMs: Date.UTC(2026, 11, 16, 3, 0, 0),
+  });
+  assertEquals(result, []);
+});
+
+Deno.test("detectConversionDrops — still catches genuine conversion collapse on small sticky user base", () => {
+  const eventA = "WhatsApp Message Received";
+  const eventB = "API Request Incoming";
+  const baselineConverters = Array.from({ length: 35 }, (_, i) => `line_${i}`);
+  const baselineIdle = Array.from({ length: 5 }, (_, i) => `idle_${i}`);
+  const remainingConverters = baselineConverters.slice(0, 6);
+  const allDays = Array.from({ length: 18 }, (_, i) => utcDay(-17 + i));
+  const daySpecs: RawDayUsers[] = allDays.map((day, i) =>
+    i < 16
+      ? {
+        day,
+        usersA: [...baselineConverters, ...baselineIdle],
+        usersB: baselineConverters,
+      }
+      : {
+        day,
+        usersA: [...baselineConverters, ...baselineIdle],
+        usersB: remainingConverters,
+      }
+  );
+  const { eventRows, pairRows, rawRows } = summarizeDays(
+    daySpecs,
+    eventA,
+    eventB,
+  );
+  const userStatsByWindow = buildUserStatsMap(
+    rawRows,
+    eventA,
+    eventB,
+    allDays,
+    [2, 3, 4],
+  );
+
+  const result = detectConversionDrops({
+    projectId: "proj_sg_outage",
+    targetDay: utcDay(0),
+    eventRows,
+    pairRows,
+    userStatsByWindow,
+    nowMs: Date.UTC(2026, 11, 16, 3, 0, 0),
+  });
+  assertEquals(result.length, 1);
+  assertEquals(result[0].eventName, `${eventA} → ${eventB}`);
+  assertAlmostEquals(result[0].expected, 87.5, 0.01);
+  assertAlmostEquals(result[0].actual, 15, 0.01);
+});
+
+Deno.test("detectConversionDrops — still catches consumer conversion regression with mostly unique users and includes user counts in trend", () => {
+  const eventA = "Chat Message";
+  const eventB = "Performed Search";
+  const returningUsers = Array.from({ length: 10 }, (_, i) => `ret_${i}`);
+  const allDays = Array.from({ length: 18 }, (_, i) => utcDay(-17 + i));
+  const daySpecs: RawDayUsers[] = allDays.map((day, i) => {
+    const includeReturning = i === 0 || i === 7 || i === 14;
+    if (i < 14) {
+      const freshCount = includeReturning ? 75 : 85;
+      const freshConvCount = includeReturning ? 60 : 68;
+      const freshA = Array.from({ length: freshCount }, (_, u) => `b_${i}_${u}`);
+      const freshB = freshA.slice(0, freshConvCount);
+      return {
+        day,
+        usersA: includeReturning ? [...returningUsers, ...freshA] : freshA,
+        usersB: includeReturning
+          ? [...returningUsers.slice(0, 8), ...freshB]
+          : freshB,
+      };
+    }
+    const freshCount = includeReturning ? 95 : 105;
+    const freshConvCount = includeReturning ? 67 : 75;
+    const freshA = Array.from({ length: freshCount }, (_, u) => `r_${i}_${u}`);
+    const freshB = freshA.slice(0, freshConvCount);
+    return {
+      day,
+      usersA: includeReturning ? [...returningUsers, ...freshA] : freshA,
+      usersB: includeReturning
+        ? [...returningUsers.slice(0, 8), ...freshB]
+        : freshB,
+    };
+  });
+  const { eventRows, pairRows, rawRows } = summarizeDays(
+    daySpecs,
+    eventA,
+    eventB,
+  );
+  const userStatsByWindow = buildUserStatsMap(
+    rawRows,
+    eventA,
+    eventB,
+    allDays,
+    [2, 3, 4],
+  );
+
+  const result = detectConversionDrops({
+    projectId: "proj_fs_unique",
+    targetDay: utcDay(0),
+    eventRows,
+    pairRows,
+    userStatsByWindow,
+    nowMs: Date.UTC(2026, 11, 16, 3, 0, 0),
+  });
+  assertEquals(result.length, 1);
+  assertStringIncludes(
+    result[0].trend ?? "",
+    "4d conversion drop (Dec 12–15 vs Nov 28–Dec 11): 300/420 user-days (75/d of 105/d, 420 users) vs 952/1190 baseline (68/d of 85/d, 1180 users)",
+  );
+});
+
+Deno.test("detectConversionDrops — scales sticky design effect when free-plan user_counts only covers partial baseline days", () => {
+  const eventA = "WhatsApp Message Received";
+  const eventB = "API Request Incoming";
+  const stickyConverters = Array.from({ length: 22 }, (_, i) => `line_${i}`);
+  const stickyNonConverters = Array.from({ length: 3 }, (_, i) => `idle_${i}`);
+  const newConverters = ["new_conv_0", "new_conv_1"];
+  const newPassive = Array.from({ length: 6 }, (_, i) => `new_idle_${i}`);
+  const allDays = Array.from({ length: 18 }, (_, i) => utcDay(-17 + i));
+  const daySpecs: RawDayUsers[] = allDays.map((day, i) =>
+    i < 15
+      ? {
+        day,
+        usersA: [...stickyConverters, ...stickyNonConverters],
+        usersB: stickyConverters,
+      }
+      : {
+        day,
+        usersA: [
+          ...stickyConverters,
+          ...stickyNonConverters,
+          ...newConverters,
+          ...newPassive,
+        ],
+        usersB: [...stickyConverters, ...newConverters],
+      }
+  );
+  const { eventRows, pairRows, rawRows } = summarizeDays(
+    daySpecs,
+    eventA,
+    eventB,
+  );
+  const retainedDays = new Set(allDays.slice(-7));
+  const partialRawRows = rawRows.filter(({ day }) => retainedDays.has(day));
+  const userStatsByWindow = buildUserStatsMap(
+    partialRawRows,
+    eventA,
+    eventB,
+    allDays,
+    [2, 3, 4],
+  );
+  const threeDayKey = pairWindowKey(eventA, eventB, 3);
+  const partialBaseline = userStatsByWindow.get(threeDayKey)?.baseline;
+  assertEquals(partialBaseline?.userDays, 100);
+  assertEquals(
+    partialBaseline !== undefined &&
+      userDesignEffect(partialBaseline, 350) > 10,
+    true,
+  );
+
+  const result = detectConversionDrops({
+    projectId: "proj_free_partial",
+    targetDay: utcDay(0),
+    eventRows,
+    pairRows,
+    userStatsByWindow,
+    nowMs: Date.UTC(2026, 11, 16, 3, 0, 0),
+  });
+  assertEquals(result, []);
+});
+
+Deno.test("checkProjectConversionDrops — suppresses sticky-user new-line dilution end-to-end in Turso", async () => {
+  const projectId = `test_conv_sticky_${crypto.randomUUID().slice(0, 8)}`;
+  await cleanupTestProject(projectId);
+  try {
+    const stickyConverters = Array.from({ length: 22 }, (_, i) => `line_${i}`);
+    const stickyNonConverters = Array.from({ length: 3 }, (_, i) => `idle_${i}`);
+    const newConverters = ["new_conv_0", "new_conv_1"];
+    const newPassive = Array.from({ length: 6 }, (_, i) => `new_idle_${i}`);
+    const now = Date.UTC(2026, 11, 15, 0, 0, 0);
+    const statements = Array.from({ length: 18 }, (_, i) => {
+      const day = utcDay(-17 + i);
+      const bucket = `${day}T12`;
+      const isRecent = i >= 15;
+      const waUsers = isRecent
+        ? [
+          ...stickyConverters,
+          ...stickyNonConverters,
+          ...newConverters,
+          ...newPassive,
+        ]
+        : [...stickyConverters, ...stickyNonConverters];
+      const apiUsers = isRecent
+        ? [...stickyConverters, ...newConverters]
+        : stickyConverters;
+      const entries = [
+        ...waUsers.map((user) => ({
+          event: "WhatsApp Message Received",
+          user,
+        })),
+        ...apiUsers.map((user) => ({
+          event: "API Request Incoming",
+          user,
+        })),
+      ];
+      return {
+        sql:
+          `INSERT INTO user_counts (project_id, event_name, bucket, user_id, count, created_at) VALUES ${
+            entries.map(() => "(?, ?, ?, ?, 1, ?)").join(", ")
+          };`,
+        args: entries.flatMap(({ event, user }) => [
+          projectId,
+          event,
+          bucket,
+          user,
+          now,
+        ]),
+      };
+    });
+    await getTurso().batch(statements, "write");
+
+    const anomalies = await checkProjectConversionDrops(
+      projectId,
+      utcDay(0),
+      Date.UTC(2026, 11, 16, 3, 0, 0),
+    );
+    assertEquals(anomalies, []);
   } finally {
     await cleanupTestProject(projectId);
   }

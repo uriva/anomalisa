@@ -23,9 +23,9 @@
     "npm:@instantdb/admin@1.0.65": "1.0.65",
     "npm:@libsql/client@*": "0.14.0",
     "npm:@libsql/client@0.14": "0.14.0",
-    "npm:@trpc/client@^11.18.0": "11.18.0_@trpc+server@11.18.0_typescript@7.0.2",
+    "npm:@trpc/client@^11.18.0": "11.18.0_@trpc+server@11.18.0__typescript@7.0.2_typescript@7.0.2",
     "npm:@trpc/server@^11.18.0": "11.18.0_typescript@7.0.2",
-    "npm:@uriv/chaff@~0.4.49": "0.4.49",
+    "npm:@uriv/chaff@~0.4.58": "0.4.68",
     "npm:event-source-polyfill@^1.0.31": "1.0.31",
     "npm:gamla@135.0.0": "135.0.0",
     "npm:open@^10.2.0": "10.2.0",
@@ -142,8 +142,8 @@
         "which"
       ]
     },
-    "@google/genai@3.10.0": {
-      "integrity": "sha512-xO4h7tWdiF31qod070vzGdPgZOQl7RJGIGh3AJV0Qy3UpoQYDI0IEv4LaL6jRyC913I90dSYLEq05VUXBh471A==",
+    "@google/genai@3.12.0": {
+      "integrity": "sha512-q3R6b2ROsL2NBT+JJkYwGdLPgrdozU9JX7qZXBfjwKWX6M6+zLI7P37etxrbR9EIHOo9UR0+kVyrIrPUq/virg==",
       "dependencies": [
         "google-auth-library",
         "p-retry",
@@ -288,7 +288,7 @@
     "@protobufjs/utf8@1.1.2": {
       "integrity": "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug=="
     },
-    "@trpc/client@11.18.0_@trpc+server@11.18.0_typescript@7.0.2": {
+    "@trpc/client@11.18.0_@trpc+server@11.18.0__typescript@7.0.2_typescript@7.0.2": {
       "integrity": "sha512-wOqeg3Fvl25V1ZisQhUD3K8G60ZJDlSGJNSyeXrLH24xAo5w6GSR2Kzb1cSNY9Y+IQ2YZvYGZstBU+V/ulo/ow==",
       "dependencies": [
         "@trpc/server",
@@ -425,8 +425,8 @@
       "os": ["win32"],
       "cpu": ["x64"]
     },
-    "@uriv/chaff@0.4.49": {
-      "integrity": "sha512-62Hx5MmHBVy68leAHD8uB0vh7fXe0zfXLIiqAdoKmDkpdE84ErNH8XLVrEXvzaGIVrH4skWe9zqogc5lxxZdng==",
+    "@uriv/chaff@0.4.68": {
+      "integrity": "sha512-nQt71e79FFxcpamPU6ocfIcm5/FjiliLa0Mc6oZZaw4BI5jb6FXHKnxbuWgSn83TO9PydRhEACn9E3LvQq43kA==",
       "dependencies": [
         "@anthropic-ai/sdk",
         "@google/genai",
@@ -948,7 +948,7 @@
       "jsr:@uri/typed-api@0.0.16",
       "npm:@instantdb/admin@1.0.65",
       "npm:@libsql/client@0.14",
-      "npm:@uriv/chaff@~0.4.49",
+      "npm:@uriv/chaff@~0.4.58",
       "npm:gamla@135.0.0",
       "npm:zod@3.25.57"
     ]

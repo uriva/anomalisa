@@ -188,3 +188,96 @@ Deno.test("web/app.html only shows Welcome to Anomalisa Pro banner when plan is 
   assert(syncBlock, "Expected syncRes.ok block with Pro welcome banner");
   assertStringIncludes(syncBlock[0], 'billingStatus.plan === "pro"');
 });
+
+const channelLuminance = (hex: string, offset: number) => {
+  const c = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+const relativeLuminance = (hex: string) =>
+  0.2126 * channelLuminance(hex, 1) +
+  0.7152 * channelLuminance(hex, 3) +
+  0.0722 * channelLuminance(hex, 5);
+
+const contrastRatio = (fg: string, bg: string) => {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+};
+
+Deno.test("web/index.html includes SoftwareApplication JSON-LD structured data", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  const match = html.match(
+    /<script type="application\/ld\+json">([\s\S]*?)<\/script>/,
+  );
+  assert(match, "Expected application/ld+json script in web/index.html");
+  const ld = JSON.parse(match[1]);
+  assertEquals(ld["@context"], "https://schema.org");
+  assertEquals(ld["@type"], "SoftwareApplication");
+  assertEquals(ld.name, "Anomalisa");
+  assertEquals(ld.applicationCategory, "DeveloperApplication");
+  assertEquals(ld.url, "https://anomalisa.uriv.me");
+  assert(typeof ld.description === "string" && ld.description.length > 0);
+});
+
+Deno.test("web/index.html maintains sequential heading levels without skipping levels", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  const levels = Array.from(html.matchAll(/<h([1-6])\b/g), (m) => Number(m[1]));
+  assert(levels.length > 0, "Expected headings in web/index.html");
+  assertEquals(levels[0], 1);
+  levels.slice(1).forEach((level, index) => {
+    const prev = levels[index];
+    assert(
+      level <= prev + 1,
+      `Heading level skipped from h${prev} to h${level}`,
+    );
+  });
+});
+
+Deno.test("web/index.html makes all scrollable code blocks keyboard-focusable", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  const tags = Array.from(
+    html.matchAll(/<pre\b[^>]*class="code-block"[^>]*>/g),
+    (m) => m[0],
+  );
+  assert(tags.length >= 7, "Expected code-block <pre> elements");
+  tags.forEach((tag) =>
+    assertStringIncludes(
+      tag,
+      'tabindex="0"',
+      `Missing tabindex="0" on ${tag}`,
+    )
+  );
+});
+
+Deno.test("web/index.html muted text and code comments meet WCAG AA 4.5:1 contrast", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  const mutedMatch = html.match(/--text-muted:\s*(#[0-9a-fA-F]{6})/);
+  const commentMatch = html.match(
+    /\.code-block\s+\.comment\s*\{[^}]*color:\s*(#[0-9a-fA-F]{6})/,
+  );
+  assert(mutedMatch, "Expected --text-muted hex color");
+  assert(commentMatch, "Expected .code-block .comment hex color");
+  const muted = mutedMatch[1];
+  const comment = commentMatch[1];
+  assert(
+    contrastRatio(muted, "#101014") >= 4.5,
+    `--text-muted (${muted}) fails 4.5:1 on #101014`,
+  );
+  assert(
+    contrastRatio(muted, "#0e0e12") >= 4.5,
+    `--text-muted (${muted}) fails 4.5:1 on #0e0e12`,
+  );
+  assert(
+    contrastRatio(comment, "#0b0b0e") >= 4.5,
+    `.code-block .comment (${comment}) fails 4.5:1 on #0b0b0e`,
+  );
+});

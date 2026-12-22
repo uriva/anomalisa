@@ -13,7 +13,7 @@ const baseStyles = `
     *, *::before, *::after { box-sizing: border-box; }
     body { font-family: system-ui, -apple-system, sans-serif; background: #0a0a0a; color: #e0e0e0; margin: 0; padding: 1rem; }
     .card { background: #141414; border: 1px solid #222; border-radius: 12px; max-width: 480px; width: 100%; padding: 2rem; box-shadow: 0 4px 20px rgba(0,0,0,0.5); text-align: center; margin: 0 auto; }
-    .brand { font-size: 0.75rem; color: #71717a; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; margin-bottom: 1.25rem; }
+    .brand { font-size: 0.75rem; color: #94949f; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; margin-bottom: 1.25rem; }
     h1 { font-size: 1.25rem; color: #fff; margin: 0 0 0.35rem 0; font-weight: 600; word-break: break-word; }
     p { color: #888; font-size: 0.9rem; }
     a { color: #7eb8ff; text-decoration: none; }

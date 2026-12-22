@@ -45,6 +45,67 @@ Deno.test("HEAD /robots.txt returns 200 with empty body and text/plain content-t
   assertEquals(await res.text(), "");
 });
 
+Deno.test("GET /llms.txt returns 200 plain text markdown describing Anomalisa", async () => {
+  const res = await get("/llms.txt");
+  assertEquals(res.status, 200);
+  assertEquals(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  const body = await res.text();
+  assertFalse(body.toLowerCase().includes("<!doctype html"));
+  assertStringIncludes(body, "# Anomalisa");
+  assertStringIncludes(body, "npm i anomalisa");
+  assertStringIncludes(body, "sendEvent");
+  assertStringIncludes(body, "getAnomalies");
+  assertStringIncludes(body, "https://anomalisa.uriv.me/docs");
+});
+
+Deno.test("HEAD /llms.txt returns 200 with empty body and text/plain content-type", async () => {
+  const res = await head("/llms.txt");
+  assertEquals(res.status, 200);
+  assertEquals(res.headers.get("content-type"), "text/plain; charset=utf-8");
+  assertEquals(await res.text(), "");
+});
+
+Deno.test("GET unknown paths return 404 Not Found HTML linking home", async () => {
+  const paths = ["/this-page-does-not-exist", "/api/unknown", "/toString"];
+  const responses = await Promise.all(paths.map(get));
+  await Promise.all(
+    responses.map(async (res) => {
+      assertEquals(res.status, 404);
+      assertStringIncludes(res.headers.get("content-type") ?? "", "text/html");
+      const html = await res.text();
+      assertStringIncludes(html, "404");
+      assertStringIncludes(html, 'href="/"');
+    }),
+  );
+});
+
+Deno.test("HEAD unknown path returns 404 with empty body", async () => {
+  const res = await head("/this-page-does-not-exist");
+  assertEquals(res.status, 404);
+  assertEquals(await res.text(), "");
+});
+
+Deno.test("GET known public routes return 200", async () => {
+  const paths = [
+    "/",
+    "/docs",
+    "/privacy",
+    "/terms",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/llms.txt",
+    "/og.png",
+    "/icon.png",
+  ];
+  const responses = await Promise.all(paths.map(get));
+  await Promise.all(
+    responses.map(async (res) => {
+      assertEquals(res.status, 200);
+      await res.body?.cancel();
+    }),
+  );
+});
+
 Deno.test("PUT / returns 405 Method Not Allowed", async () => {
   const res = await requestMethod("PUT")("/");
   assertEquals(res.status, 405);

@@ -48,6 +48,22 @@
       name="twitter:image:alt"
       content="anomalisa: a sparkline spiking above its 3 sigma threshold"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Anomalisa",
+        "url": "https://anomalisa.uriv.me",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web, Node.js, Deno, Bun",
+        "description": "Zero-config statistical anomaly detection for your event streams. Send events, get emailed when something weird happens using Welford's online algorithm.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     <link rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2'><path d='M3 3v18h18'/><path d='m19 9-5 5-4-4-3 3'/></svg>" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -129,7 +145,7 @@
       --border-hover: #2d2d37;
       --text: #f4f4f5;
       --text-secondary: #a1a1aa;
-      --text-muted: #71717a;
+      --text-muted: #8b8b96;
       --accent: #e4e4e7;
       --accent-light: #93c5fd;
       --green: #10b981;
@@ -564,6 +580,11 @@
       background: #0b0b0e;
     }
 
+    .code-block:focus-visible {
+      outline: 2px solid var(--accent-light);
+      outline-offset: -2px;
+    }
+
     .code-block .kw {
       color: #a78bfa;
     }
@@ -577,7 +598,7 @@
     }
 
     .code-block .comment {
-      color: #52525b;
+      color: #8b8b96;
     }
 
     .code-block .num {
@@ -680,7 +701,7 @@
       white-space: nowrap;
     }
 
-    .mode-body h4 {
+    .mode-body h3 {
       font-size: 0.9rem;
       color: #fff;
       font-weight: 600;
@@ -1131,7 +1152,7 @@
             </button>
           </div>
 
-          <pre class="code-block"
+          <pre class="code-block" tabindex="0"
             id="snippet-npm"><span class="comment">// 1. Install package</span>
 <span class="comment">// npm i anomalisa</span>
 
@@ -1143,7 +1164,7 @@
   eventName: <span class="str">"purchase"</span>,
 });</pre>
 
-          <pre class="code-block" id="snippet-deno"
+          <pre class="code-block" tabindex="0" id="snippet-deno"
             style="display:none"><span class="comment">// 1. Install package</span>
 <span class="comment">// deno add npm:anomalisa</span>
 
@@ -1155,7 +1176,7 @@
   eventName: <span class="str">"purchase"</span>,
 });</pre>
 
-          <pre class="code-block" id="snippet-pnpm"
+          <pre class="code-block" tabindex="0" id="snippet-pnpm"
             style="display:none"><span class="comment">// 1. Install package</span>
 <span class="comment">// pnpm add anomalisa</span>
 
@@ -1167,7 +1188,7 @@
   eventName: <span class="str">"purchase"</span>,
 });</pre>
 
-          <pre class="code-block" id="snippet-bun"
+          <pre class="code-block" tabindex="0" id="snippet-bun"
             style="display:none"><span class="comment">// 1. Install package</span>
 <span class="comment">// bun add anomalisa</span>
 
@@ -1179,7 +1200,7 @@
   eventName: <span class="str">"purchase"</span>,
 });</pre>
 
-          <pre class="code-block" id="snippet-curl"
+          <pre class="code-block" tabindex="0" id="snippet-curl"
             style="display:none"><span class="comment"># Raw JSON-RPC API endpoint</span>
 curl -X POST https://anomalisa.uriv.me \
   -H <span class="str">"Content-Type: application/json"</span> \
@@ -1203,7 +1224,7 @@ curl -X POST https://anomalisa.uriv.me \
               <span>Copy</span>
             </button>
           </div>
-          <pre class="code-block"
+          <pre class="code-block" tabindex="0"
             id="clientErrorsSnippet"><span class="kw">import</span> { <span class="fn">captureClientErrors</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="comment">// Listens to window.onerror and unhandledrejection</span>
@@ -1337,7 +1358,7 @@ curl -X POST https://anomalisa.uriv.me \
           <div class="mode-card">
             <div class="mode-pill">totalCount</div>
             <div class="mode-body">
-              <h4>Total count anomalies</h4>
+              <h3>Total count anomalies</h3>
               <p>
                 Uses a two-sided Poisson test (<code>p &lt; 1e-3</code>) when
                 variance is near-Poisson, falling back to <code>3&sigma;</code>
@@ -1351,7 +1372,7 @@ curl -X POST https://anomalisa.uriv.me \
           <div class="mode-card">
             <div class="mode-pill">percentageSpike</div>
             <div class="mode-body">
-              <h4>Percentage spike detection</h4>
+              <h3>Percentage spike detection</h3>
               <p>
                 Fires when an hourly count is <code>&gt;100%</code> above the
                 rolling mean (<code>diff &gt;= 3</code>, <code>mean &gt;= 10</code>,
@@ -1364,7 +1385,7 @@ curl -X POST https://anomalisa.uriv.me \
           <div class="mode-card">
             <div class="mode-pill">percentageDrop</div>
             <div class="mode-body">
-              <h4>Percentage drop &amp; rolling outages</h4>
+              <h3>Percentage drop &amp; rolling outages</h3>
               <p>
                 Catches single-hour <code>&gt;50%</code> drops
                 (<code>mean &gt;= 30</code>, <code>diff &gt;= 3</code>,
@@ -1378,7 +1399,7 @@ curl -X POST https://anomalisa.uriv.me \
           <div class="mode-card">
             <div class="mode-pill">userSpike</div>
             <div class="mode-body">
-              <h4>Per-user spike detection</h4>
+              <h3>Per-user spike detection</h3>
               <p>
                 Tracks <code>max_user_counts</code> (highest single-user count
                 per hourly bucket) into a per-event <code>"perUser"</code>
@@ -1466,7 +1487,7 @@ curl -X POST https://anomalisa.uriv.me \
                 <span>Copy</span>
               </button>
             </div>
-            <pre class="code-block"
+            <pre class="code-block" tabindex="0"
               id="selfHostCommands"><span class="comment"># 1. Clone repository</span>
 git clone https://github.com/uriva/anomalisa.git
 cd anomalisa

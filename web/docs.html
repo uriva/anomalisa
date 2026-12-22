@@ -214,7 +214,7 @@
       font-size: 0.8rem;
     }
     .muted {
-      color: #666;
+      color: #8b8b96;
     }
     .footer {
       border-top: 1px solid #1a1a1a;
@@ -224,7 +224,7 @@
       justify-content: space-between;
       align-items: center;
       font-size: 0.8rem;
-      color: #555;
+      color: #8b8b96;
       flex-wrap: wrap;
       gap: 1rem;
     }
@@ -233,10 +233,10 @@
       gap: 1.5rem;
     }
     .footer a {
-      color: #666;
+      color: #90909b;
     }
     .footer a:hover {
-      color: #999;
+      color: #c4c4cc;
     }
     </style>
   </head>
@@ -244,16 +244,16 @@
     <div class="page">
       <div class="logo">
         <a href="/">anomalisa</a> <span
-          style="font-size: 0.85rem; color: #555; font-weight: 400"
+          style="font-size: 0.85rem; color: #8b8b96; font-weight: 400"
         >docs</span>
       </div>
 
       <h2>Install</h2>
-      <div class="code-block">npm i anomalisa</div>
+      <div class="code-block" tabindex="0">npm i anomalisa</div>
       <p>Or with Deno:</p>
-      <div class="code-block">deno add npm:anomalisa</div>
+      <div class="code-block" tabindex="0">deno add npm:anomalisa</div>
       <p>Then import in Node, Deno, Bun, or browsers:</p>
-      <div class="code-block">
+      <div class="code-block" tabindex="0">
         <span class="kw">import</span> { <span class="fn">sendEvent</span>,
         <span class="fn">getAnomalies</span>,
         <span class="fn">captureClientErrors</span> } <span class="kw">from</span>
@@ -265,7 +265,7 @@
         Records an event. The server builds a statistical model from your events
         and emails you when something looks anomalous.
       </p>
-      <div class="code-block">
+      <div class="code-block" tabindex="0">
         <span class="kw">await</span> <span class="fn">sendEvent</span>({ token:
         <span class="str">"your-project-token"</span>, userId: <span class="str"
         >"user-123"</span>, eventName: <span class="str">"purchase"</span>, });
@@ -302,7 +302,7 @@
         Fetches all detected anomalies for a project. Anomalies are kept for 30
         days.
       </p>
-      <div class="code-block">
+      <div class="code-block" tabindex="0">
         <span class="kw">const</span> { anomalies } = <span class="kw"
         >await</span> <span class="fn">getAnomalies</span>({ token: <span
           class="str"
@@ -370,7 +370,7 @@
         <code>unhandledrejection</code> listeners and sends anonymized client
         error events without storing PII.
       </p>
-      <div class="code-block">
+      <div class="code-block" tabindex="0">
         <span class="fn">captureClientErrors</span>({ token: <span class="str"
         >"your-project-token"</span> });
       </div>
@@ -397,7 +397,7 @@
         You can call the HTTP endpoint directly from any language or shell
         without installing an SDK:
       </p>
-      <div class="code-block">
+      <div class="code-block" tabindex="0">
         curl -X POST https://anomalisa.uriv.me \<br />
         &nbsp;&nbsp;-H <span class="str">"Content-Type: application/json"</span>
         \<br />
@@ -468,7 +468,7 @@
         Clone the repository, configure <code>.env</code> with your database,
         auth, and email credentials, and run the server with Deno:
       </p>
-      <div class="code-block">
+      <div class="code-block" tabindex="0">
 <span class="comment"># Required</span>
 TURSO_DATABASE_URL=your-turso-database-url
 TURSO_AUTH_TOKEN=your-turso-auth-token
@@ -493,7 +493,7 @@ INSTANTDB_WEBSOCKET_URI=wss://api.instantdb.example.com/runtime/session</div>
       <p>
         Push the InstantDB schema and permissions, then start the server:
       </p>
-      <div class="code-block">
+      <div class="code-block" tabindex="0">
 npx instant-cli push schema --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
 npx instant-cli push perms --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
 deno run --allow-net --allow-env --allow-read src/server.ts</div>

@@ -57,6 +57,7 @@ import {
   type InvestigateResponse,
 } from "./investigate.ts";
 import { iconImageResponse, ogImageResponse } from "./og.ts";
+import { centerPageStyles, renderPage } from "./page.ts";
 
 const resolveProject = async (token: string) => {
   const project = await lookupProjectByToken(token);
@@ -248,7 +249,7 @@ const jsonResponse = (data: Record<string, unknown>, status = 200) =>
 const htmlResponse = (html: string, status = 200) =>
   new Response(html, {
     status,
-    headers: { ...corsHeaders, "Content-Type": "text/html" },
+    headers: { ...corsHeaders, "Content-Type": "text/html; charset=utf-8" },
   });
 
 const investigateHttpResponse = (res: InvestigateResponse) =>
@@ -262,14 +263,35 @@ const investigateHttpResponse = (res: InvestigateResponse) =>
 const getHtmlByPath = async () => {
   const { landingHtml, appHtml, docsHtml, privacyHtml, termsHtml } =
     await getHtml();
-  return {
-    "/": landingHtml,
-    "/app": renderAppHtml(appHtml, getInstantClientConfig()),
-    "/docs": docsHtml,
-    "/privacy": privacyHtml,
-    "/terms": termsHtml,
-  };
+  return new Map<string, string>([
+    ["/", landingHtml],
+    ["/app", renderAppHtml(appHtml, getInstantClientConfig())],
+    ["/docs", docsHtml],
+    ["/privacy", privacyHtml],
+    ["/terms", termsHtml],
+  ]);
 };
+
+const normalizePathname = (pathname: string) =>
+  pathname.length > 1 && pathname.endsWith("/")
+    ? pathname.slice(0, -1)
+    : pathname;
+
+const notFoundHtml = renderPage({
+  title: "404 - Page Not Found | anomalisa",
+  styles: centerPageStyles,
+  body: `  <main class="card">
+    <div class="brand">anomalisa</div>
+    <h1>404 - Page not found</h1>
+    <p>The page you are looking for does not exist or has been moved.</p>
+    <p style="margin-top: 1.5rem;">
+      <a class="btn-primary" href="/">Back to Home</a>
+    </p>
+    <p style="margin-top: 1rem;">
+      <a class="home-link" href="/docs">Read Documentation</a>
+    </p>
+  </main>`,
+});
 
 const authenticateRequest = (req: Request) =>
   verifyUserToken(extractBearerToken(req));
@@ -342,6 +364,76 @@ const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
   </url>
 </urlset>`;
 
+const llmsTxt = `# Anomalisa
+
+> Zero-config statistical anomaly detection for your event streams. Send events, get emailed when something weird happens. No dashboards to stare at, no thresholds to configure.
+
+## Quickstart SDK
+
+Install via npm, Deno, pnpm, or Bun:
+
+\`\`\`bash
+npm i anomalisa
+# or: deno add npm:anomalisa
+\`\`\`
+
+Send events from your backend or frontend:
+
+\`\`\`ts
+import { sendEvent, getAnomalies, captureClientErrors } from "anomalisa";
+
+await sendEvent({
+  token: "your-project-token",
+  userId: "user-123",
+  eventName: "purchase",
+});
+
+const { anomalies } = await getAnomalies({ token: "your-project-token" });
+
+captureClientErrors({ token: "your-project-token" });
+\`\`\`
+
+## Raw HTTP API
+
+Endpoint: \`POST https://anomalisa.uriv.me\` with \`Content-Type: application/json\`.
+
+\`\`\`bash
+curl -X POST https://anomalisa.uriv.me \\
+  -H "Content-Type: application/json" \\
+  -d '{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'
+\`\`\`
+
+Supported RPC endpoints:
+- \`sendEvent\`: \`{ token: string, eventName: string, userId?: string }\` -> \`{}\`
+- \`getAnomalies\`: \`{ token: string }\` -> \`{ anomalies: Anomaly[] }\`
+- \`getEventCounts\`: \`{ token: string }\` -> \`{ events: Record<string, { bucket: string, count: number }[]> }\`
+
+## Detection Modes
+
+Anomalisa counts events in hourly UTC buckets (\`YYYY-MM-DDTHH\`) and maintains decaying Welford's online algorithm baselines (\`statsDecay = 0.98\`, \`minDataPoints = 3\`, \`minColdStartCount = 5\`):
+- \`totalCount\`: Two-sided Poisson test (\`p < 1e-3\`) or \`3 sigma\` when overdispersed, plus cold-start bursts and \`byHour:<HH>\` seasonality.
+- \`percentageSpike\`: Hourly count >100% above rolling mean (\`diff >= 3\`, \`mean >= 10\`, \`z >= 2.5\`).
+- \`percentageDrop\`: Single-hour >50% drop or rolling 2h/6h/24h drops against prior 3-6 days.
+- \`userSpike\`: Any single user exceeding the per-user hourly max baseline by >3.5 sigma.
+- \`conversionDrop\`: Zero-config cross-event funnel drop detection between strongly coupled daily user events.
+
+## Pricing
+
+- Free: $0/month, 100,000 events/month, unlimited projects, email alerts, webhooks, frontend error SDK.
+- Pro: $15/month, 1,000,000 events/month, multiple email recipients, signed webhooks with retries, automated AI GitHub issue investigation, 30-day counts / 90-day anomaly history.
+- Self-Hosted: Free (MIT License), unlimited events and projects.
+
+## Links
+
+- [Homepage](https://anomalisa.uriv.me/): Product overview, quickstart, detection modes, pricing, and FAQ
+- [Documentation](https://anomalisa.uriv.me/docs): Full SDK reference, HTTP API, detection math, and self-hosting guide
+- [Dashboard](https://anomalisa.uriv.me/app): Manage projects, tokens, alerts, webhooks, and billing
+- [GitHub](https://github.com/uriva/anomalisa): Open-source repository (MIT License)
+- [npm Package](https://www.npmjs.com/package/anomalisa): Zero-dependency ESM client SDK
+- [Privacy Policy](https://anomalisa.uriv.me/privacy): Data handling and retention details
+- [Terms of Service](https://anomalisa.uriv.me/terms): Service terms
+`;
+
 const textResponse = (body: string, contentType: string, status = 200) =>
   new Response(body, {
     status,
@@ -356,6 +448,9 @@ const handleGet = async (req: Request, url: URL) => {
   }
   if (url.pathname === "/sitemap.xml") {
     return textResponse(sitemapXml, "application/xml");
+  }
+  if (url.pathname === "/llms.txt") {
+    return textResponse(llmsTxt, "text/plain; charset=utf-8");
   }
   if (url.pathname === "/api/billing/status") return handleBillingGet(req);
   if (url.pathname === "/config") {
@@ -389,11 +484,8 @@ const handleGet = async (req: Request, url: URL) => {
       await handleInvestigate(url, lookupProjectName),
     );
   }
-  const htmlByPath = await getHtmlByPath();
-  const { landingHtml } = await getHtml();
-  return htmlResponse(
-    (htmlByPath as Record<string, string>)[url.pathname] ?? landingHtml,
-  );
+  const html = (await getHtmlByPath()).get(normalizePathname(url.pathname));
+  return html ? htmlResponse(html) : htmlResponse(notFoundHtml, 404);
 };
 
 const handlePost = async (req: Request, url: URL) => {

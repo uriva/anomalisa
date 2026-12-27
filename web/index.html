@@ -605,6 +605,412 @@
       color: #fcd34d;
     }
 
+    /* Interactive Anomaly Playground */
+    .pg-shell {
+      background: #0b0b0e;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    .pg-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      background: #0e0e12;
+      border-bottom: 1px solid var(--border);
+      padding: 0.65rem 0.85rem;
+    }
+
+    .pg-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+
+    .pg-preset {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      padding: 0.34rem 0.62rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-family: var(--mono);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .pg-preset:hover {
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .pg-preset[aria-pressed="true"] {
+      color: #fff;
+      background: #16161d;
+      border-color: #3f3f46;
+    }
+
+    .pg-preset:focus-visible,
+    .pg-trigger:focus-visible {
+      outline: 2px solid var(--accent-light);
+      outline-offset: 2px;
+    }
+
+    .pg-preset-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--border-hover);
+      flex-shrink: 0;
+    }
+
+    .pg-preset[aria-pressed="true"] .pg-preset-dot {
+      background: var(--red);
+      box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);
+    }
+
+    .pg-preset[aria-pressed="true"].is-quiet .pg-preset-dot {
+      background: var(--green);
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.55);
+    }
+
+    .pg-trigger {
+      background: var(--surface);
+      border: 1px solid var(--border-hover);
+      color: var(--text);
+      padding: 0.34rem 0.72rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-family: var(--mono);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .pg-trigger:hover {
+      background: var(--surface-hover);
+      border-color: #52525b;
+      color: #fff;
+    }
+
+    .pg-trigger.is-reset {
+      border-color: rgba(244, 63, 94, 0.38);
+      color: #fda4af;
+      background: rgba(244, 63, 94, 0.08);
+    }
+
+    .pg-trigger.is-reset:hover {
+      background: rgba(244, 63, 94, 0.14);
+      border-color: rgba(244, 63, 94, 0.55);
+      color: #ffe4e6;
+    }
+
+    .pg-body {
+      padding: 1.1rem 1.25rem 1.2rem;
+    }
+
+    .pg-chart-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.75rem;
+    }
+
+    .pg-event-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .pg-event-name {
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .pg-mode-chip {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      padding: 0.1rem 0.42rem;
+    }
+
+    .pg-status {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 0.2rem 0.55rem;
+      border-radius: 3px;
+      border: 1px solid transparent;
+    }
+
+    .pg-status.alert {
+      color: #fda4af;
+      background: rgba(244, 63, 94, 0.12);
+      border-color: rgba(244, 63, 94, 0.32);
+    }
+
+    .pg-status.quiet {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.1);
+      border-color: rgba(16, 185, 129, 0.28);
+    }
+
+    .pg-chart-wrap {
+      background: #08080b;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius);
+      padding: 0.6rem 0.75rem 0.35rem;
+    }
+
+    .pg-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+
+    .pg-svg rect,
+    .pg-svg circle {
+      transition: y 0.25s ease, height 0.25s ease, cy 0.25s ease, fill 0.2s ease;
+    }
+
+    .pg-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-top: 0.4rem;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    .pg-legend-items {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      flex-wrap: wrap;
+    }
+
+    .pg-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .pg-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    .pg-swatch-band {
+      background: rgba(147, 197, 253, 0.24);
+      border: 1px solid rgba(147, 197, 253, 0.45);
+    }
+
+    .pg-swatch-threshold {
+      width: 12px;
+      height: 0;
+      border-top: 1.5px dashed var(--amber);
+      border-radius: 0;
+    }
+
+    .pg-swatch-anomaly {
+      background: var(--red);
+    }
+
+    .pg-stats {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-top: 0.85rem;
+    }
+
+    .pg-stat {
+      background: var(--bg-subtle);
+      padding: 0.65rem 0.75rem;
+    }
+
+    .pg-stat-label {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 0.18rem;
+    }
+
+    .pg-stat-value {
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: #f4f4f5;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pg-stat-value.alert {
+      color: #fda4af;
+    }
+
+    .pg-stat-value.quiet {
+      color: #6ee7b7;
+    }
+
+    .pg-email {
+      margin-top: 0.85rem;
+      background: #0f1014;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .pg-email.is-alert {
+      border-color: rgba(244, 63, 94, 0.28);
+    }
+
+    .pg-email.is-quiet {
+      border-color: rgba(16, 185, 129, 0.24);
+    }
+
+    .pg-email-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding: 0.6rem 0.9rem;
+      background: #13141a;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+    }
+
+    .pg-email-subject {
+      color: #fff;
+      font-weight: 500;
+    }
+
+    .pg-email-tag {
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      white-space: nowrap;
+    }
+
+    .pg-email-body {
+      padding: 0.85rem 0.9rem;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .pg-email-main {
+      flex: 1 1 300px;
+      min-width: 0;
+    }
+
+    .pg-email-summary {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      line-height: 1.55;
+      margin-bottom: 0.45rem;
+    }
+
+    .pg-email-summary strong {
+      color: #fff;
+    }
+
+    .pg-email-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+    }
+
+    .pg-email-pill {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      background: #0b0b0e;
+      border-radius: 3px;
+      padding: 0.16rem 0.45rem;
+    }
+
+    .pg-email-metrics {
+      display: flex;
+      gap: 1.15rem;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    .pg-email-metric-label {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.12rem;
+    }
+
+    .pg-email-metric-val {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: #e4e4e7;
+    }
+
+    .pg-email-metric-val.is-actual {
+      color: #fda4af;
+    }
+
+    .pg-email-metric-val.is-quiet {
+      color: #6ee7b7;
+    }
+
+    .pg-note {
+      margin-top: 0.65rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pg-svg rect,
+      .pg-svg circle,
+      .pg-preset,
+      .pg-trigger {
+        transition: none;
+      }
+    }
+
     /* Features Grid - Hairline Matrix */
     .features {
       display: grid;
@@ -1016,6 +1422,16 @@
         grid-template-columns: 1fr;
         gap: 0.45rem;
       }
+      .pg-stats {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .pg-stat:last-child {
+        grid-column: span 2;
+      }
+      .pg-email-metrics {
+        width: 100%;
+        justify-content: flex-start;
+      }
       .nav-links .nav-link:not(.primary-only) {
         display: none;
       }
@@ -1236,6 +1652,142 @@ curl -X POST https://anomalisa.uriv.me \
         </div>
       </section>
 
+      <!-- Interactive Anomaly Playground -->
+      <section class="section" id="playground">
+        <div class="section-header">
+          <div class="section-tag">Interactive Demo</div>
+          <h2 class="section-title">Test the detector before you sign up</h2>
+          <p class="section-desc">
+            Pick a failure scenario below or reset to baseline. Every number,
+            sparkline bar, and alert preview is computed live in your browser
+            using Welford's online algorithm.
+          </p>
+        </div>
+
+        <div class="pg-shell">
+          <div class="pg-bar">
+            <div class="pg-presets" role="group" aria-label="Anomaly scenarios">
+              <button
+                type="button"
+                class="pg-preset"
+                data-preset="conversion"
+                aria-pressed="true"
+              >
+                <span class="pg-preset-dot" aria-hidden="true"></span>
+                <span>Checkout conversion drop</span>
+              </button>
+              <button
+                type="button"
+                class="pg-preset"
+                data-preset="spike"
+                aria-pressed="false"
+              >
+                <span class="pg-preset-dot" aria-hidden="true"></span>
+                <span>Traffic spike</span>
+              </button>
+              <button
+                type="button"
+                class="pg-preset"
+                data-preset="outage"
+                aria-pressed="false"
+              >
+                <span class="pg-preset-dot" aria-hidden="true"></span>
+                <span>2am silent outage</span>
+              </button>
+              <button
+                type="button"
+                class="pg-preset"
+                data-preset="bot"
+                aria-pressed="false"
+              >
+                <span class="pg-preset-dot" aria-hidden="true"></span>
+                <span>Retry-loop bot</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              id="pg-trigger-btn"
+              class="pg-trigger is-reset"
+              aria-pressed="true"
+            >
+              Reset baseline
+            </button>
+          </div>
+
+          <div class="pg-body">
+            <div class="pg-chart-head">
+              <div class="pg-event-row">
+                <span class="pg-event-name" id="pg-event-name">
+                  checkout_started -&gt; purchase
+                </span>
+                <span class="pg-mode-chip" id="pg-mode-chip">conversionDrop</span>
+              </div>
+              <span class="pg-status alert" id="pg-status-badge">
+                Alert triggered
+              </span>
+            </div>
+
+            <div class="pg-chart-wrap">
+              <svg
+                id="pg-sparkline"
+                class="pg-svg"
+                viewBox="0 0 680 148"
+                role="img"
+                aria-label="Hourly baseline sparkline showing detected anomaly"
+              ></svg>
+              <div class="pg-legend">
+                <div class="pg-legend-items">
+                  <span class="pg-legend-item">
+                    <span class="pg-swatch pg-swatch-band"></span>
+                    <span>Baseline band (mean +/- 1 std dev)</span>
+                  </span>
+                  <span class="pg-legend-item">
+                    <span class="pg-swatch pg-swatch-threshold"></span>
+                    <span id="pg-threshold-label">Alert threshold</span>
+                  </span>
+                  <span class="pg-legend-item">
+                    <span class="pg-swatch pg-swatch-anomaly"></span>
+                    <span>Flagged window</span>
+                  </span>
+                </div>
+                <span id="pg-window-caption">14d baseline + 3d window</span>
+              </div>
+            </div>
+
+            <div class="pg-stats" aria-label="Live Welford statistics">
+              <div class="pg-stat">
+                <div class="pg-stat-label">Samples (n)</div>
+                <div class="pg-stat-value" id="pg-stat-n">12</div>
+              </div>
+              <div class="pg-stat">
+                <div class="pg-stat-label">Mean</div>
+                <div class="pg-stat-value" id="pg-stat-mean">49.1%</div>
+              </div>
+              <div class="pg-stat">
+                <div class="pg-stat-label">Std dev</div>
+                <div class="pg-stat-value" id="pg-stat-std">1.3%</div>
+              </div>
+              <div class="pg-stat">
+                <div class="pg-stat-label">Z-score</div>
+                <div class="pg-stat-value alert" id="pg-stat-z">-8.36</div>
+              </div>
+              <div class="pg-stat">
+                <div class="pg-stat-label" id="pg-stat-extra-label">Rate delta</div>
+                <div class="pg-stat-value alert" id="pg-stat-extra">-24.3pp</div>
+              </div>
+            </div>
+
+            <div id="pg-email-preview" class="pg-email is-alert" aria-live="polite">
+            </div>
+
+            <p class="pg-note">
+              Synthetic fixture data. Runs client-side with Welford's online
+              algorithm (decay 0.98); nothing is sent to a server.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <!-- Core Features Grid -->
       <section class="section">
         <div class="section-header">
@@ -1410,6 +1962,24 @@ curl -X POST https://anomalisa.uriv.me \
               </p>
             </div>
           </div>
+
+          <div class="mode-card">
+            <div class="mode-pill">conversionDrop</div>
+            <div class="mode-body">
+              <h3>Cross-event conversion drop detection</h3>
+              <p>
+                Automatically discovers coupled event pairs (<code>A -&gt; B</code>,
+                baseline rate <code>&ge; 25%</code>) from same-day unique
+                identified users (<code>&ge; 15</code> distinct users) and alerts
+                when a 2-4 day window drops against the prior 14-day baseline
+                (two-way overdispersed <code>z &le; -3.0</code>,
+                <code>&ge; 8</code> percentage points and <code>&ge; 10%</code>
+                relative drop). Guards against sticky-user clustering and
+                cohort dilution when returning converters stay healthy, with
+                root-cause deduplication across downstream steps.
+              </p>
+            </div>
+          </div>
         </div>
 
         <!-- Pipeline Diagram -->
@@ -1466,7 +2036,10 @@ curl -X POST https://anomalisa.uriv.me \
           <div class="section-tag">Independence</div>
           <h2 class="section-title">Self-host in 60 seconds</h2>
           <p class="section-desc">
-            No vendor lock-in. Run the identical stack on your own servers or cloud infrastructure.
+            No vendor lock-in. Run the identical stack on your own servers or
+            cloud infrastructure. See the
+            <a href="/docs#self-hosting">self-hosting guide</a> for the exact
+            required environment variables.
           </p>
         </div>
 
@@ -1492,10 +2065,8 @@ curl -X POST https://anomalisa.uriv.me \
 git clone https://github.com/uriva/anomalisa.git
 cd anomalisa
 
-<span class="comment"># 2. Configure credentials in .env</span>
-<span class="comment"># DATABASE_URL=...</span>
-<span class="comment"># DATABASE_AUTH_TOKEN=...</span>
-<span class="comment"># EMAIL_API_KEY=...</span>
+<span class="comment"># 2. Copy the example environment file (see /docs#self-hosting for required vars)</span>
+cp .env.example .env
 
 <span class="comment"># 3. Run server locally</span>
 deno run --allow-net --allow-env --allow-read src/server.ts</pre>
@@ -1924,6 +2495,449 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
         window.posthog?.capture("upgrade_clicked", { source: "landing" });
       });
     });
+
+    // Interactive Anomaly Playground (browser-only, synthetic fixtures)
+    const welfordDecay = 0.98;
+
+    const welfordUpdate = (state, value, decay = welfordDecay) => {
+      const count = state.count * decay + 1;
+      const delta = value - state.mean;
+      const mean = state.mean + delta / count;
+      const delta2 = value - mean;
+      const m2 = state.m2 * decay + delta * delta2;
+      return { count, mean, m2 };
+    };
+
+    const welfordStdDev = (state) =>
+      state.count > 1 ? Math.sqrt(Math.max(0, state.m2 / (state.count - 1))) : 0;
+
+    const poissonPmf = (lambda, k) => {
+      if (lambda <= 0) return k === 0 ? 1 : 0;
+      let logP = -lambda + k * Math.log(lambda);
+      for (let i = 2; i <= k; i++) logP -= Math.log(i);
+      return Math.exp(logP);
+    };
+
+    const poissonTail = (lambda, k) => {
+      if (lambda <= 0) return 1;
+      const target = Math.max(0, Math.floor(k));
+      let sum = 0;
+      if (k < lambda) {
+        for (let i = 0; i <= target; i++) sum += poissonPmf(lambda, i);
+      } else {
+        for (let i = target; i <= target + 80; i++) sum += poissonPmf(lambda, i);
+      }
+      return Math.min(1, Math.max(0, sum));
+    };
+
+    const formatPValue = (p) =>
+      p < 1e-9 ? "< 1e-9" : p < 0.001 ? p.toExponential(1) : p.toFixed(3);
+
+    const pgScenarios = {
+      conversion: {
+        kind: "conversion",
+        title: "Checkout conversion drop",
+        eventName: "checkout_started -> purchase",
+        metric: "conversionDrop",
+        windowLabel: "14d baseline + 3d window",
+        axisLabels: ["-16d", "-8d", "today"],
+        bucketLabel: "Window (UTC)",
+        bucketValue: "3d recent vs prior 14d",
+        baselineCounts: [
+          [112, 54],
+          [118, 59],
+          [109, 52],
+          [124, 62],
+          [115, 57],
+          [121, 58],
+          [110, 56],
+          [126, 61],
+          [119, 59],
+          [114, 55],
+          [122, 60],
+          [116, 58],
+          [120, 59],
+          [117, 57],
+        ],
+        recentNormal: [
+          [118, 58],
+          [121, 60],
+          [115, 56],
+        ],
+        recentAnomaly: [
+          [119, 30],
+          [123, 29],
+          [116, 30],
+        ],
+        subject: (r) =>
+          `[anomalisa] conversionDrop: checkout_started -> purchase (${r.actualText} vs ${r.expectedText})`,
+        reasonAlert: (r) =>
+          `Same-day conversion dropped ${r.extraText} (${r.relText} relative) across 3 consecutive days. Paired volume fell for returning converters too, ruling out cohort dilution.`,
+        reasonQuiet:
+          "Same-day conversion held steady near 49% across the last 3 days. No alert email sent.",
+      },
+      spike: {
+        kind: "count",
+        title: "Traffic spike",
+        eventName: "signup",
+        metric: "percentageSpike",
+        windowLabel: "17h baseline + current hour",
+        axisLabels: ["-17h", "-9h", "now"],
+        bucketLabel: "Bucket (UTC)",
+        bucketValue: "14:00 (live hour)",
+        thresholdSigma: 3.0,
+        baseline: [44, 49, 52, 46, 55, 48, 43, 51, 54, 47, 50, 45, 53, 49, 46, 52, 48],
+        normalLatest: 51,
+        anomalyLatest: 126,
+        subject: (r) =>
+          `[anomalisa] percentageSpike: signup (${r.actualText} vs ${r.expectedText} expected)`,
+        reasonAlert: (r) =>
+          `Hourly signups jumped ${r.relText} above the rolling Welford baseline. Exceeds both the 3.0 sigma band and the Poisson upper tail check.`,
+        reasonQuiet:
+          "Hourly signups landed at 51, well inside the expected ~49/hr band. No alert email sent.",
+      },
+      outage: {
+        kind: "count",
+        title: "2am silent outage",
+        eventName: "order_created",
+        metric: "totalCount",
+        windowLabel: "17h baseline + current hour",
+        axisLabels: ["-17h", "-9h", "02:00"],
+        bucketLabel: "Bucket (UTC)",
+        bucketValue: "02:00 (silent drop)",
+        thresholdSigma: 3.0,
+        baseline: [41, 47, 45, 52, 44, 49, 43, 48, 46, 50, 42, 47, 44, 51, 45, 48, 43],
+        normalLatest: 46,
+        anomalyLatest: 3,
+        subject: (r) =>
+          `[anomalisa] totalCount drop: order_created (${r.actualText} vs ${r.expectedText} expected)`,
+        reasonAlert: (r) =>
+          `Orders collapsed ${r.relText} at 02:00 UTC with zero HTTP 500s. Both Welford z-score and the Poisson lower tail flag a severe silent outage.`,
+        reasonQuiet:
+          "Orders are flowing at 46/hr, matching the ~46/hr Welford baseline. No alert email sent.",
+      },
+      bot: {
+        kind: "count",
+        title: "Retry-loop bot",
+        eventName: "api_request (max/user)",
+        metric: "userSpike",
+        windowLabel: "17h per-user max baseline + current hour",
+        axisLabels: ["-17h", "-9h", "now"],
+        bucketLabel: "Bucket (UTC)",
+        bucketValue: "11:00 (token usr_9f2a)",
+        thresholdSigma: 3.5,
+        baseline: [14, 19, 16, 22, 15, 18, 20, 13, 17, 21, 16, 19, 14, 18, 22, 15, 17],
+        normalLatest: 19,
+        anomalyLatest: 68,
+        subject: (r) =>
+          `[anomalisa] userSpike: api_request (usr_9f2a: ${r.actualText} vs ${r.expectedText} max)`,
+        reasonAlert: (r) =>
+          `One synthetic user token (usr_9f2a) sent ${r.actualText} requests in a single hour, exceeding the perUser Welford max baseline by > 3.5 sigma while total traffic looked fine.`,
+        reasonQuiet:
+          "Top single-user count is 19/hr, matching the historical perUser max baseline. No alert email sent.",
+      },
+    };
+
+    const pgState = { preset: "conversion", injected: true };
+
+    const evaluateConversionScenario = (scenario, injected) => {
+      const recent = injected ? scenario.recentAnomaly : scenario.recentNormal;
+      const baseRates = scenario.baselineCounts.map(([n, c]) => c / n);
+      const recentRates = recent.map(([n, c]) => c / n);
+      const welford = baseRates.reduce(
+        (acc, r) => welfordUpdate(acc, r, welfordDecay),
+        { count: 0, mean: 0, m2: 0 },
+      );
+      const stdDev = welfordStdDev(welford);
+      const n0 = scenario.baselineCounts.reduce((acc, [n]) => acc + n, 0);
+      const c0 = scenario.baselineCounts.reduce((acc, [, c]) => acc + c, 0);
+      const p0 = c0 / n0;
+      const n1 = recent.reduce((acc, [n]) => acc + n, 0);
+      const c1 = recent.reduce((acc, [, c]) => acc + c, 0);
+      const p1 = c1 / n1;
+      const denom = p0 * (1 - p0);
+      const chi2 = scenario.baselineCounts.reduce((acc, [n, c]) => {
+        const rate = c / n;
+        return acc + (n * (rate - p0) ** 2) / denom;
+      }, 0);
+      const phi = Math.max(1, chi2 / (scenario.baselineCounts.length - 1));
+      const pPool = (c0 + c1) / (n0 + n1);
+      const se = Math.sqrt(phi * pPool * (1 - pPool) * (1 / n0 + 1 / n1));
+      const z = se > 0 ? (p1 - p0) / se : 0;
+      const ppDrop = (p1 - p0) * 100;
+      const relDrop = p0 > 0 ? ((p1 - p0) / p0) * 100 : 0;
+      const triggered = z <= -3.0 && ppDrop <= -8 && relDrop <= -10;
+      const values = [...baseRates, ...recentRates].map((r) => r * 100);
+      const flaggedIndices = triggered
+        ? [values.length - 3, values.length - 2, values.length - 1]
+        : [];
+      return {
+        values,
+        flaggedIndices,
+        nLabel: String(Math.round(welford.count)),
+        mean: welford.mean * 100,
+        stdDev: stdDev * 100,
+        meanText: `${(welford.mean * 100).toFixed(1)}%`,
+        stdText: `${(stdDev * 100).toFixed(1)}%`,
+        z,
+        extraLabel: "Rate delta",
+        extraText: `${ppDrop >= 0 ? "+" : ""}${ppDrop.toFixed(1)}pp`,
+        relText: `${relDrop >= 0 ? "+" : ""}${Math.round(relDrop)}%`,
+        expectedText: `${(p0 * 100).toFixed(1)}%`,
+        actualText: `${(p1 * 100).toFixed(1)}%`,
+        thresholdVal: (p0 - 0.08) * 100,
+        thresholdText: "-8pp drop floor",
+        yMax: 72,
+        yUnit: "%",
+        triggered,
+      };
+    };
+
+    const evaluateCountScenario = (scenario, injected) => {
+      const welford = scenario.baseline.reduce(
+        (acc, v) => welfordUpdate(acc, v, welfordDecay),
+        { count: 0, mean: 0, m2: 0 },
+      );
+      const stdDev = welfordStdDev(welford);
+      const actual = injected ? scenario.anomalyLatest : scenario.normalLatest;
+      const relPct = welford.mean > 0 ? ((actual - welford.mean) / welford.mean) * 100 : 0;
+      const z = stdDev > 0 ? (actual - welford.mean) / stdDev : 0;
+      const pVal = poissonTail(welford.mean, actual);
+      const thresholdSigma = scenario.thresholdSigma;
+      const isDrop = actual < welford.mean;
+      const thresholdVal = isDrop
+        ? Math.max(0, welford.mean - thresholdSigma * stdDev)
+        : welford.mean + thresholdSigma * stdDev;
+      const triggered = Math.abs(z) >= thresholdSigma || pVal < 1e-3;
+      const values = [...scenario.baseline, actual];
+      const maxVal = Math.max(...values, thresholdVal);
+      return {
+        values,
+        flaggedIndices: triggered ? [values.length - 1] : [],
+        nLabel: String(Math.round(welford.count)),
+        mean: welford.mean,
+        stdDev,
+        meanText: welford.mean.toFixed(1),
+        stdText: stdDev.toFixed(1),
+        z,
+        extraLabel: "Poisson p",
+        extraText: formatPValue(pVal),
+        relText: `${relPct >= 0 ? "+" : ""}${Math.round(relPct)}%`,
+        expectedText: welford.mean.toFixed(1),
+        actualText: String(actual),
+        thresholdVal,
+        thresholdText: `${isDrop ? "-" : "+"}${thresholdSigma.toFixed(1)} sigma`,
+        yMax: Math.ceil(maxVal * 1.15),
+        yUnit: "",
+        triggered,
+      };
+    };
+
+    const renderPlaygroundSparkline = (scenario, result) => {
+      const svg = document.getElementById("pg-sparkline");
+      if (!svg) return;
+      const W = 680;
+      const H = 148;
+      const padL = 36;
+      const padR = 14;
+      const padT = 16;
+      const padB = 26;
+      const chartW = W - padL - padR;
+      const chartH = H - padT - padB;
+      const n = result.values.length;
+      const slotW = chartW / n;
+      const barW = Math.max(10, Math.min(26, slotW * 0.66));
+      const yFor = (val) =>
+        padT + chartH - (Math.max(0, Math.min(result.yMax, val)) / result.yMax) * chartH;
+
+      const bandTop = yFor(result.mean + result.stdDev);
+      const bandBottom = yFor(Math.max(0, result.mean - result.stdDev));
+      const bandH = Math.max(4, bandBottom - bandTop);
+      const threshY = yFor(result.thresholdVal);
+      const midVal = Math.round(result.yMax / 2);
+
+      const gridLines = [0, midVal, result.yMax].map((tick) => {
+        const y = yFor(tick);
+        return `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#17171f" stroke-width="1" />
+          <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${tick}${result.yUnit}</text>
+        `;
+      }).join("");
+
+      const bars = result.values.map((val, i) => {
+        const cx = padL + i * slotW + slotW / 2;
+        const x = cx - barW / 2;
+        const y = yFor(val);
+        const h = Math.max(3, padT + chartH - y);
+        const isFlagged = result.flaggedIndices.includes(i);
+        const isRecentQuiet = !result.triggered &&
+          i >= (scenario.kind === "conversion" ? n - 3 : n - 1);
+        const fill = isFlagged
+          ? "#f43f5e"
+          : isRecentQuiet
+          ? "#10b981"
+          : "#2e313d";
+        const dot = isFlagged
+          ? `<circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="rgba(244,63,94,0.2)" />
+             <circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="#fda4af" />`
+          : isRecentQuiet
+          ? `<circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#6ee7b7" />`
+          : "";
+        return `
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2.5" fill="${fill}">
+            <title>${val.toFixed(scenario.kind === "conversion" ? 1 : 0)}${result.yUnit}</title>
+          </rect>
+          ${dot}
+        `;
+      }).join("");
+
+      const xLabels = `
+        <text x="${padL}" y="${H - 7}" text-anchor="start" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${scenario.axisLabels[0]}</text>
+        <text x="${(padL + chartW / 2).toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${scenario.axisLabels[1]}</text>
+        <text x="${W - padR}" y="${H - 7}" text-anchor="end" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${scenario.axisLabels[2]}</text>
+      `;
+
+      const labelY = threshY < padT + 14 ? threshY + 12 : threshY - 5;
+      svg.setAttribute(
+        "aria-label",
+        `${scenario.title}: ${result.triggered ? "anomaly detected" : "within baseline"}, expected ${result.expectedText}, actual ${result.actualText}`,
+      );
+      svg.innerHTML = `
+        ${gridLines}
+        <rect x="${padL}" y="${bandTop.toFixed(1)}" width="${chartW}" height="${bandH.toFixed(1)}" fill="rgba(147,197,253,0.08)" />
+        <line x1="${padL}" y1="${yFor(result.mean).toFixed(1)}" x2="${W - padR}" y2="${yFor(result.mean).toFixed(1)}" stroke="rgba(147,197,253,0.38)" stroke-width="1" />
+        ${bars}
+        <line x1="${padL}" y1="${threshY.toFixed(1)}" x2="${W - padR}" y2="${threshY.toFixed(1)}" stroke="${result.triggered ? "#f59e0b" : "#52525b"}" stroke-width="1.25" stroke-dasharray="4 4" />
+        <text x="${W - padR}" y="${labelY.toFixed(1)}" text-anchor="end" fill="${result.triggered ? "#fcd34d" : "#8b8b96"}" font-family="JetBrains Mono, monospace" font-size="9.5">${result.thresholdText}</text>
+        ${xLabels}
+      `;
+    };
+
+    const renderPlayground = () => {
+      const scenario = pgScenarios[pgState.preset];
+      if (!scenario) return;
+      const result = scenario.kind === "conversion"
+        ? evaluateConversionScenario(scenario, pgState.injected)
+        : evaluateCountScenario(scenario, pgState.injected);
+
+      document.querySelectorAll(".pg-preset").forEach((btn) => {
+        const isActive = btn.dataset.preset === pgState.preset;
+        btn.setAttribute("aria-pressed", String(isActive));
+        btn.classList.toggle("is-quiet", isActive && !result.triggered);
+      });
+
+      const triggerBtn = document.getElementById("pg-trigger-btn");
+      if (triggerBtn) {
+        triggerBtn.textContent = pgState.injected ? "Reset baseline" : "Inject anomaly";
+        triggerBtn.setAttribute("aria-pressed", String(pgState.injected));
+        triggerBtn.classList.toggle("is-reset", pgState.injected);
+      }
+
+      document.getElementById("pg-event-name").textContent = scenario.eventName;
+      document.getElementById("pg-mode-chip").textContent = scenario.metric;
+      document.getElementById("pg-window-caption").textContent = scenario.windowLabel;
+      document.getElementById("pg-threshold-label").textContent = result.thresholdText;
+
+      const badge = document.getElementById("pg-status-badge");
+      badge.textContent = result.triggered ? "Alert triggered" : "Quiet · within baseline";
+      badge.className = `pg-status ${result.triggered ? "alert" : "quiet"}`;
+
+      document.getElementById("pg-stat-n").textContent = result.nLabel;
+      document.getElementById("pg-stat-mean").textContent = result.meanText;
+      document.getElementById("pg-stat-std").textContent = result.stdText;
+      const zEl = document.getElementById("pg-stat-z");
+      zEl.textContent = `${result.z >= 0 ? "+" : ""}${result.z.toFixed(2)}`;
+      zEl.className = `pg-stat-value ${result.triggered ? "alert" : "quiet"}`;
+
+      document.getElementById("pg-stat-extra-label").textContent = result.extraLabel;
+      const extraEl = document.getElementById("pg-stat-extra");
+      extraEl.textContent = result.extraText;
+      extraEl.className = `pg-stat-value ${result.triggered ? "alert" : "quiet"}`;
+
+      renderPlaygroundSparkline(scenario, result);
+
+      const emailEl = document.getElementById("pg-email-preview");
+      emailEl.className = `pg-email ${result.triggered ? "is-alert" : "is-quiet"}`;
+      if (result.triggered) {
+        emailEl.innerHTML = `
+          <div class="pg-email-meta">
+            <span class="pg-email-subject">${scenario.subject(result)}</span>
+            <span class="pg-email-tag">Preview email · 1 alert sent</span>
+          </div>
+          <div class="pg-email-body">
+            <div class="pg-email-main">
+              <p class="pg-email-summary">
+                <strong>${scenario.eventName}</strong> (${scenario.bucketValue}). ${scenario.reasonAlert(result)}
+              </p>
+              <div class="pg-email-actions" aria-hidden="true">
+                <span class="pg-email-pill">Helpful</span>
+                <span class="pg-email-pill">False positive</span>
+                <span class="pg-email-pill">Create GitHub issue</span>
+              </div>
+            </div>
+            <div class="pg-email-metrics">
+              <div>
+                <div class="pg-email-metric-label">Expected</div>
+                <div class="pg-email-metric-val">${result.expectedText}</div>
+              </div>
+              <div>
+                <div class="pg-email-metric-label">Actual</div>
+                <div class="pg-email-metric-val is-actual">${result.actualText}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        emailEl.innerHTML = `
+          <div class="pg-email-meta">
+            <span class="pg-email-subject">No alert sent · ${scenario.eventName}</span>
+            <span class="pg-email-tag">Quiet inbox</span>
+          </div>
+          <div class="pg-email-body">
+            <div class="pg-email-main">
+              <p class="pg-email-summary">
+                ${scenario.reasonQuiet} Click <strong>Inject anomaly</strong> to replay the incident.
+              </p>
+            </div>
+            <div class="pg-email-metrics">
+              <div>
+                <div class="pg-email-metric-label">Expected</div>
+                <div class="pg-email-metric-val">${result.expectedText}</div>
+              </div>
+              <div>
+                <div class="pg-email-metric-label">Actual</div>
+                <div class="pg-email-metric-val is-quiet">${result.actualText}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    };
+
+    document.querySelectorAll(".pg-preset").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        pgState.preset = btn.dataset.preset;
+        pgState.injected = true;
+        renderPlayground();
+        window.posthog?.capture("playground_preset_selected", {
+          preset: pgState.preset,
+        });
+      });
+    });
+
+    const pgTriggerBtn = document.getElementById("pg-trigger-btn");
+    if (pgTriggerBtn) {
+      pgTriggerBtn.addEventListener("click", () => {
+        pgState.injected = !pgState.injected;
+        renderPlayground();
+        window.posthog?.capture("playground_toggled", {
+          preset: pgState.preset,
+          injected: pgState.injected,
+        });
+      });
+    }
+
+    renderPlayground();
     </script>
   </body>
 </html>

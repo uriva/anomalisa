@@ -96,3 +96,125 @@ Deno.test("web/app.html hides quickstart once events exist and escapes project f
     'quickstartEl.style.display = names.length === 0 ? "" : "none"',
   );
 });
+
+Deno.test("web/app.html does not cache empty event counts and always fetches fresh when empty", async () => {
+  const html = await readAppHtml();
+  assertEquals(
+    html.includes("eventCountsCache[p.token] = events;"),
+    false,
+    "Should not blindly cache empty event maps in renderProjectList",
+  );
+  assertEquals(
+    html.includes("eventCountsCache[project.token] = events;"),
+    false,
+    "Should not blindly cache empty event maps in loadCharts",
+  );
+  const loadChartsBlock = extractSection(
+    html,
+    "const loadCharts =",
+    "const loadAnomalies =",
+  );
+  assert(loadChartsBlock.length > 0, "Expected loadCharts");
+  assertStringIncludes(loadChartsBlock, "hasEvents(cached)");
+  assertStringIncludes(loadChartsBlock, "forceFresh");
+});
+
+Deno.test("web/app.html provides 1-click Send a test event button wired to sendEvent", async () => {
+  const html = await readAppHtml();
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadCharts =",
+  );
+  assertStringIncludes(detailBlock, 'id="send-test-event"');
+  assertStringIncludes(detailBlock, "Send a test event");
+  assertStringIncludes(detailBlock, '"quickstart_test"');
+  assertStringIncludes(detailBlock, '"quickstart-test"');
+  assertStringIncludes(detailBlock, '"quickstart_test_event_sent"');
+  assertStringIncludes(detailBlock, "loadCharts(true)");
+
+  const syntheticPayload = {
+    token: "00000000-0000-4000-8000-000000000002",
+    userId: "quickstart-test",
+    eventName: "quickstart_test",
+  };
+  assertEquals(
+    apiDefinition.sendEvent.input.safeParse(syntheticPayload).success,
+    true,
+  );
+});
+
+Deno.test("web/app.html auto-polls empty projects every 3s and cleans up timer on navigation/logout", async () => {
+  const html = await readAppHtml();
+  assertStringIncludes(html, "Listening for your first event...");
+  assertStringIncludes(html, "stopEventPolling");
+  assertStringIncludes(html, "3000");
+  assertStringIncludes(html, 'id="first-event-banner"');
+
+  const cleanupCount = html.split("stopEventPolling()").length - 1;
+  assert(
+    cleanupCount >= 6,
+    `Expected stopEventPolling() cleanup across exit paths, found ${cleanupCount}`,
+  );
+});
+
+Deno.test("web/app.html supports Enter-key submission on email, code, and project-name inputs", async () => {
+  const html = await readAppHtml();
+  const authModalBlock = extractSection(
+    html,
+    "const showAuthModal =",
+    "const timeAgo =",
+  );
+  assertStringIncludes(authModalBlock, 'id="email-form"');
+  assertStringIncludes(authModalBlock, 'id="code-form"');
+  assert(
+    /addEventListener\(\s*"submit"/.test(authModalBlock),
+    "Expected submit event listener in auth modal",
+  );
+  assertStringIncludes(authModalBlock, "e.preventDefault()");
+
+  const listBlock = extractSection(
+    html,
+    "const renderProjectList =",
+    "const renderProjectDetail =",
+  );
+  assertStringIncludes(listBlock, 'id="create-project-form"');
+  assert(
+    /addEventListener\(\s*"submit"/.test(listBlock),
+    "Expected submit event listener in project list",
+  );
+  assertStringIncludes(listBlock, "e.preventDefault()");
+});
+
+Deno.test("web/app.html collapses advanced settings sections inside details when project has 0 events", async () => {
+  const html = await readAppHtml();
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadCharts =",
+  );
+  assertStringIncludes(detailBlock, 'data-settings-section="webhook"');
+  assertStringIncludes(detailBlock, 'data-settings-section="emails"');
+  assertStringIncludes(detailBlock, 'data-settings-section="github"');
+  assertStringIncludes(detailBlock, "<details");
+  assertStringIncludes(detailBlock, "<summary");
+  assertStringIncludes(detailBlock, 'hasCachedEvents ? " open" : ""');
+});
+
+Deno.test("web/app.html includes curl, TypeScript, Cloudflare Workers, and Browser errors quickstart tabs", async () => {
+  const html = await readAppHtml();
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadCharts =",
+  );
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="curl"');
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="js"');
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="worker"');
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="browser"');
+  assertStringIncludes(detailBlock, "TypeScript");
+  assertStringIncludes(detailBlock, "Cloudflare Workers");
+  assertStringIncludes(detailBlock, "Browser errors");
+  assertStringIncludes(html, "captureClientErrors");
+  assertStringIncludes(html, "waitUntil");
+});

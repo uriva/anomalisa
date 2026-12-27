@@ -281,3 +281,45 @@ Deno.test("web/index.html muted text and code comments meet WCAG AA 4.5:1 contra
     `.code-block .comment (${comment}) fails 4.5:1 on #0b0b0e`,
   );
 });
+
+Deno.test("web/index.html includes interactive anomaly playground with 4 presets, trigger button, SVG sparkline, and Welford stats", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  assertStringIncludes(html, 'id="playground"');
+  assertStringIncludes(html, "Checkout conversion drop");
+  assertStringIncludes(html, "Traffic spike");
+  assertStringIncludes(html, "2am silent outage");
+  assertStringIncludes(html, "Retry-loop bot");
+  assertStringIncludes(html, "aria-pressed=");
+  assertStringIncludes(html, 'id="pg-trigger-btn"');
+  assertStringIncludes(html, 'id="pg-sparkline"');
+  assertStringIncludes(html, 'id="pg-email-preview"');
+  assertStringIncludes(html, "welfordUpdate");
+  assertStringIncludes(html, "poissonTail");
+  assertStringIncludes(html, "conversionDrop");
+});
+
+Deno.test("web/index.html documents conversionDrop detection mode accurately", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  const normalizedHtml = html.replace(/\s+/g, " ");
+  assertStringIncludes(
+    normalizedHtml,
+    '<div class="mode-pill">conversionDrop</div>',
+  );
+  assertStringIncludes(normalizedHtml, "same-day");
+  assertStringIncludes(normalizedHtml, "cohort dilution");
+});
+
+Deno.test("web/index.html self-hosting snippet replaces misleading env vars with .env.example and /docs#self-hosting link", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  assertEquals(html.includes("DATABASE_URL="), false);
+  assertEquals(html.includes("DATABASE_AUTH_TOKEN="), false);
+  assertEquals(html.includes("EMAIL_API_KEY="), false);
+  assertStringIncludes(html, "cp .env.example .env");
+  assertStringIncludes(html, 'href="/docs#self-hosting"');
+});

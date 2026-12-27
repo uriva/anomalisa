@@ -16,6 +16,8 @@ export const planLimits: Record<Plan, number> = {
 };
 export const maxTeamAlertEmails = 10;
 export const quotaExceededErrorName = "QuotaExceededError";
+export const alreadyProErrorName = "AlreadyProError";
+export const alreadyProError = "Your account already has an active Pro plan.";
 export const proFeatureRequiredError =
   "Pro plan ($15/mo) required for this feature. Upgrade at https://anomalisa.uriv.me/app";
 
@@ -83,6 +85,18 @@ const normalizePlan = (raw: string | undefined): Plan =>
 
 const isGrandfatheredEmail = (email: string): boolean =>
   grandfatheredEmails.has(email.trim().toLowerCase());
+
+export const {
+  inject: injectIsGrandfatheredEmail,
+  access: checkGrandfatheredEmail,
+} = context(isGrandfatheredEmail);
+
+const hasActiveProSubscription = (sub: UserSubscription | null): boolean =>
+  sub !== null && activeSubscriptionStatuses.has(sub.status) &&
+  sub.plan === "pro";
+
+export const makeAlreadyProError = (): Error =>
+  Object.assign(new Error(alreadyProError), { name: alreadyProErrorName });
 
 const isAllowedOrigin = (raw: string): boolean => {
   try {
@@ -352,13 +366,11 @@ export const {
 export const resolveEffectivePlan = async (
   userId: string,
   email: string,
-): Promise<Plan> => {
-  if (isGrandfatheredEmail(email)) return "pro";
-  const sub = await getUserSubscription(userId);
-  return sub && activeSubscriptionStatuses.has(sub.status) && sub.plan === "pro"
+): Promise<Plan> =>
+  checkGrandfatheredEmail(email) ||
+    hasActiveProSubscription(await getUserSubscription(userId))
     ? "pro"
     : "free";
-};
 
 export const getMonthlyEventCount = async (
   userId: string,
@@ -378,7 +390,7 @@ export const incrementAndCheckMonthlyQuota = async (
   nowMs = Date.now(),
 ): Promise<QuotaCheckResult> => {
   const monthBucket = currentMonthBucket(nowMs);
-  if (isGrandfatheredEmail(email)) {
+  if (checkGrandfatheredEmail(email)) {
     return {
       allowed: true,
       plan: "pro",
@@ -419,10 +431,8 @@ export const getBillingStatus = async (
     getUserSubscription(userId),
     getMonthlyEventCount(userId).catch(() => 0),
   ]);
-  const grandfathered = isGrandfatheredEmail(email);
-  const plan: Plan = grandfathered ||
-      (sub !== null && activeSubscriptionStatuses.has(sub.status) &&
-        sub.plan === "pro")
+  const grandfathered = checkGrandfatheredEmail(email);
+  const plan: Plan = grandfathered || hasActiveProSubscription(sub)
     ? "pro"
     : "free";
   const isPro = plan === "pro";
@@ -478,7 +488,13 @@ export const createCheckoutSession = async ({
   email: string;
   origin?: string;
 }): Promise<{ url: string; sessionId: string }> => {
+  if (checkGrandfatheredEmail(email)) {
+    throw makeAlreadyProError();
+  }
   const existing = await getUserSubscription(userId);
+  if (hasActiveProSubscription(existing)) {
+    throw makeAlreadyProError();
+  }
   const baseUrl = appOrigin(origin);
   const priceId = stripeProPriceId();
   const params = new URLSearchParams();

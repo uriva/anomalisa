@@ -3,6 +3,7 @@ import { injectDecisionModel } from "@uriv/chaff";
 import { pipe } from "gamla";
 import type { Anomaly } from "./anomaly.ts";
 import {
+  alreadyProError,
   currentMonthBucket,
   getBillingStatus,
   getUserSubscription,
@@ -235,6 +236,19 @@ Deno.test("billing endpoints require auth and create Stripe checkout, sync, and 
           signedWebhooks: true,
           autoGithubIssues: true,
         });
+
+        const callsBeforeDuplicateCheckout = stripeCalls.length;
+        const duplicateCheckoutRes = await httpHandler(
+          new Request("https://anomalisa.uriv.me/api/billing/checkout", {
+            method: "POST",
+            headers: { Authorization: "Bearer valid-user-token" },
+          }),
+        );
+        assertEquals(duplicateCheckoutRes.status, 409);
+        assertEquals(await duplicateCheckoutRes.json(), {
+          error: alreadyProError,
+        });
+        assertEquals(stripeCalls.length, callsBeforeDuplicateCheckout);
 
         const portalRes = await httpHandler(
           new Request("https://anomalisa.uriv.me/api/billing/portal", {

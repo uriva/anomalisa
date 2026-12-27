@@ -1,22 +1,26 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import { pipe } from "gamla";
 import {
   type AnalyticsProperties,
   injectCaptureServerEvent,
 } from "./analytics.ts";
 import {
+  alreadyProError,
   type BillingStatus,
   createCheckoutSession,
   handleStripeWebhook,
   hmacSha256Hex,
   injectGetBillingStatus,
   injectGetUserSubscription,
+  injectIsGrandfatheredEmail,
   injectRecordAdminNotificationOnce,
   injectStripeFetch,
   injectUpsertUserSubscription,
   resolveCheckoutSyncPlan,
   syncCheckoutSession,
 } from "./billing.ts";
+import { injectVerifyUserToken } from "./db.ts";
+import { httpHandler } from "./server.ts";
 
 Deno.test("resolveCheckoutSyncPlan rejects unpaid, open, expired, or unexpanded sessions", () => {
   assertEquals(
@@ -321,5 +325,204 @@ Deno.test("syncCheckoutSession and handleStripeWebhook emit deduplicated pro_upg
   } finally {
     restoreEnv("STRIPE_SECRET_KEY", prevStripeKey);
     restoreEnv("STRIPE_WEBHOOK_SECRET", prevWebhookSecret);
+  }
+});
+
+Deno.test("createCheckoutSession blocks active, trialing, past_due, and grandfathered Pro users without calling Stripe", async () => {
+  const prevStripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+  Deno.env.set("STRIPE_SECRET_KEY", "sk_test_123");
+  const stripeCalls: string[] = [];
+  const events: CapturedEvent[] = [];
+  const statuses = ["active", "trialing", "past_due"];
+  try {
+    await statuses.reduce(
+      async (prev, status) => {
+        await prev;
+        await assertRejects(
+          () =>
+            pipe(
+              injectGetUserSubscription(() =>
+                Promise.resolve({
+                  userId: "user_pro_1",
+                  email: "pro@example.com",
+                  plan: "pro",
+                  status,
+                  stripeCustomerId: "cus_existing_1",
+                  stripeSubscriptionId: "sub_existing_1",
+                  cancelAtPeriodEnd: false,
+                })
+              ),
+              injectStripeFetch((url) => {
+                stripeCalls.push(url);
+                return Promise.resolve(new Response("{}", { status: 200 }));
+              }),
+              injectCaptureServerEvent((distinctId, event, properties) => {
+                events.push({ distinctId, event, properties });
+                return Promise.resolve();
+              }),
+            )(() =>
+              createCheckoutSession({
+                userId: "user_pro_1",
+                email: "pro@example.com",
+              })
+            )(),
+          Error,
+          alreadyProError,
+        );
+      },
+      Promise.resolve(),
+    );
+
+    await assertRejects(
+      () =>
+        pipe(
+          injectIsGrandfatheredEmail((email) =>
+            email === "founder@example.com"
+          ),
+          injectGetUserSubscription(() => Promise.resolve(null)),
+          injectStripeFetch((url) => {
+            stripeCalls.push(url);
+            return Promise.resolve(new Response("{}", { status: 200 }));
+          }),
+          injectCaptureServerEvent((distinctId, event, properties) => {
+            events.push({ distinctId, event, properties });
+            return Promise.resolve();
+          }),
+        )(() =>
+          createCheckoutSession({
+            userId: "user_founder_1",
+            email: "founder@example.com",
+          })
+        )(),
+      Error,
+      alreadyProError,
+    );
+
+    assertEquals(stripeCalls, []);
+    assertEquals(events, []);
+  } finally {
+    restoreEnv("STRIPE_SECRET_KEY", prevStripeKey);
+  }
+});
+
+Deno.test("createCheckoutSession allows canceled former Pro users to resubscribe", async () => {
+  const prevStripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+  Deno.env.set("STRIPE_SECRET_KEY", "sk_test_123");
+  const bodies: string[] = [];
+  try {
+    const result = await pipe(
+      injectGetUserSubscription(() =>
+        Promise.resolve({
+          userId: "user_former_pro",
+          email: "former@example.com",
+          plan: "free",
+          status: "canceled",
+          stripeCustomerId: "cus_former_1",
+          stripeSubscriptionId: "sub_former_1",
+          cancelAtPeriodEnd: false,
+        })
+      ),
+      injectStripeFetch((_url, init) => {
+        bodies.push(String(init?.body ?? ""));
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: "cs_resub_1",
+              url: "https://checkout.stripe.com/c/pay/cs_resub_1",
+            }),
+            { status: 200 },
+          ),
+        );
+      }),
+      injectCaptureServerEvent(() => Promise.resolve()),
+    )(() =>
+      createCheckoutSession({
+        userId: "user_former_pro",
+        email: "former@example.com",
+      })
+    )();
+    assertEquals(result.sessionId, "cs_resub_1");
+    assertEquals(
+      new URLSearchParams(bodies[0]).get("customer"),
+      "cus_former_1",
+    );
+  } finally {
+    restoreEnv("STRIPE_SECRET_KEY", prevStripeKey);
+  }
+});
+
+Deno.test("POST /api/billing/checkout returns 409 when user already has Pro or grandfathered access", async () => {
+  const prevStripeKey = Deno.env.get("STRIPE_SECRET_KEY");
+  const prevTursoUrl = Deno.env.get("TURSO_DATABASE_URL");
+  Deno.env.set("STRIPE_SECRET_KEY", "sk_test_123");
+  if (!prevTursoUrl) {
+    Deno.env.set("TURSO_DATABASE_URL", "https://dummy.turso.io");
+  }
+  const stripeCalls: string[] = [];
+  try {
+    const proRes = await pipe(
+      injectVerifyUserToken((token) =>
+        Promise.resolve(
+          token === "pro-token"
+            ? { id: "user_pro_http", email: "pro-http@example.com" }
+            : null,
+        )
+      ),
+      injectGetUserSubscription(() =>
+        Promise.resolve({
+          userId: "user_pro_http",
+          email: "pro-http@example.com",
+          plan: "pro",
+          status: "active",
+          stripeCustomerId: "cus_http_1",
+          stripeSubscriptionId: "sub_http_1",
+          cancelAtPeriodEnd: false,
+        })
+      ),
+      injectStripeFetch((url) => {
+        stripeCalls.push(url);
+        return Promise.resolve(new Response("{}", { status: 200 }));
+      }),
+    )(() =>
+      httpHandler(
+        new Request("https://anomalisa.uriv.me/api/billing/checkout", {
+          method: "POST",
+          headers: { Authorization: "Bearer pro-token" },
+        }),
+      )
+    )();
+    assertEquals(proRes.status, 409);
+    assertEquals(await proRes.json(), { error: alreadyProError });
+
+    const grandfatheredRes = await pipe(
+      injectVerifyUserToken((token) =>
+        Promise.resolve(
+          token === "founder-token"
+            ? { id: "user_founder_http", email: "founder-http@example.com" }
+            : null,
+        )
+      ),
+      injectIsGrandfatheredEmail((email) =>
+        email === "founder-http@example.com"
+      ),
+      injectGetUserSubscription(() => Promise.resolve(null)),
+      injectStripeFetch((url) => {
+        stripeCalls.push(url);
+        return Promise.resolve(new Response("{}", { status: 200 }));
+      }),
+    )(() =>
+      httpHandler(
+        new Request("https://anomalisa.uriv.me/api/billing/checkout", {
+          method: "POST",
+          headers: { Authorization: "Bearer founder-token" },
+        }),
+      )
+    )();
+    assertEquals(grandfatheredRes.status, 409);
+    assertEquals(await grandfatheredRes.json(), { error: alreadyProError });
+    assertEquals(stripeCalls, []);
+  } finally {
+    restoreEnv("STRIPE_SECRET_KEY", prevStripeKey);
+    restoreEnv("TURSO_DATABASE_URL", prevTursoUrl);
   }
 });

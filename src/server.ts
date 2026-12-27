@@ -28,6 +28,7 @@ import {
 } from "./email.ts";
 import { handleTestAnomalyRequest } from "./testAnomaly.ts";
 import {
+  alreadyProErrorName,
   createBillingPortalSession,
   createCheckoutSession,
   extractBearerToken,
@@ -351,7 +352,10 @@ const handleBillingPost = async (
     return jsonResponse({ error: "Not found" }, 404);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Billing error";
-    return jsonResponse({ error: message }, 400);
+    return jsonResponse(
+      { error: message },
+      err instanceof Error && err.name === alreadyProErrorName ? 409 : 400,
+    );
   }
 };
 

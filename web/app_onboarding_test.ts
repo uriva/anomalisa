@@ -91,9 +91,11 @@ Deno.test("web/app.html hides quickstart once events exist and escapes project f
   assertStringIncludes(html, "escapeHtml(project.name)");
   assertStringIncludes(html, "escapeHtml(project.token)");
   assertStringIncludes(html, "escapeHtml(p.name)");
+  assertStringIncludes(html, "quickstartManualOverride === null");
+  assertStringIncludes(html, "? names.length === 0");
   assertStringIncludes(
     html,
-    'quickstartEl.style.display = names.length === 0 ? "" : "none"',
+    'quickstartEl.style.display = visible ? "" : "none"',
   );
 });
 
@@ -217,4 +219,65 @@ Deno.test("web/app.html includes curl, TypeScript, Cloudflare Workers, and Brows
   assertStringIncludes(detailBlock, "Browser errors");
   assertStringIncludes(html, "captureClientErrors");
   assertStringIncludes(html, "waitUntil");
+});
+
+Deno.test("web/app.html exposes canonical link for /app", async () => {
+  const html = await readAppHtml();
+  assertStringIncludes(
+    html,
+    '<link rel="canonical" href="https://anomalisa.uriv.me/app" />',
+  );
+});
+
+Deno.test("web/app.html lets developers reopen setup snippets and prompts after quickstart_test only", async () => {
+  const html = await readAppHtml();
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadAnomalies =",
+  );
+  assert(detailBlock.length > 0, "Expected renderProjectDetail");
+
+  assertStringIncludes(detailBlock, 'id="toggle-quickstart"');
+  assertStringIncludes(detailBlock, 'aria-controls="quickstart-section"');
+  assertStringIncludes(detailBlock, "aria-expanded");
+  assertStringIncludes(detailBlock, "Setup snippet");
+  assertStringIncludes(detailBlock, "Hide setup");
+  assertStringIncludes(detailBlock, 'id="test-only-callout"');
+  assertStringIncludes(detailBlock, 'id="open-setup-from-callout"');
+  assertStringIncludes(detailBlock, "isTestEventOnly");
+  assertStringIncludes(detailBlock, "syncQuickstartUi");
+});
+
+Deno.test("web/app.html waits for loadBillingStatus before pendingUpgrade and skips checkout for Pro accounts", async () => {
+  const html = await readAppHtml();
+  const authBlock = extractSection(
+    html,
+    "db.subscribeAuth(",
+    "</html>",
+  );
+  assert(authBlock.length > 0, "Expected subscribeAuth block");
+  const pendingIdx = authBlock.indexOf("if (pendingUpgrade)");
+  assert(pendingIdx !== -1, "Expected pendingUpgrade handling");
+  const pendingBlock = authBlock.slice(pendingIdx);
+
+  const loadIdx = pendingBlock.indexOf("await loadBillingStatus()");
+  const checkoutIdx = pendingBlock.indexOf("startProCheckout(");
+  assert(
+    loadIdx !== -1,
+    "Expected pendingUpgrade to await loadBillingStatus()",
+  );
+  assert(
+    checkoutIdx !== -1 && loadIdx < checkoutIdx,
+    "Expected loadBillingStatus() to resolve before startProCheckout()",
+  );
+  assertStringIncludes(pendingBlock, "isProBillingStatus");
+  assertStringIncludes(pendingBlock, "billingBanner =");
+
+  const checkoutFnBlock = extractSection(
+    html,
+    "const startProCheckout =",
+    "const openBillingPortal =",
+  );
+  assertStringIncludes(checkoutFnBlock, "isProBillingStatus");
 });

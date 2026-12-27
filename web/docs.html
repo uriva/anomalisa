@@ -256,7 +256,9 @@
       <div class="code-block" tabindex="0">
         <span class="kw">import</span> { <span class="fn">sendEvent</span>,
         <span class="fn">getAnomalies</span>,
-        <span class="fn">captureClientErrors</span> } <span class="kw">from</span>
+        <span class="fn">getEventCounts</span>,
+        <span class="fn">captureClientErrors</span>,
+        <span class="fn">verifyWebhookSignature</span> } <span class="kw">from</span>
         <span class="str">"anomalisa"</span>;
       </div>
 
@@ -283,18 +285,30 @@
         </tr>
         <tr>
           <td><code>userId</code></td>
-          <td>string</td>
-          <td>Identifies the user performing the action</td>
+          <td>string?</td>
+          <td>
+            Optional user identifier. When provided, enables
+            <code>userSpike</code> and <code>conversionDrop</code> tracking
+          </td>
         </tr>
         <tr>
           <td><code>eventName</code></td>
           <td>string</td>
           <td>Name of the event (e.g. "signup", "purchase")</td>
         </tr>
+        <tr>
+          <td><code>baseUrl</code></td>
+          <td>string?</td>
+          <td>
+            Optional server URL for self-hosted instances (defaults to
+            <code>https://anomalisa.uriv.me</code>)
+          </td>
+        </tr>
       </table>
       <p>
-        Returns an empty object. Anomaly detection and alerting happen
-        server-side.
+        Returns an empty object. HTTP 4xx errors fail immediately without
+        retrying; 5xx and network errors retry with backoff. Anomaly detection
+        and alerting happen server-side.
       </p>
 
       <h2>getAnomalies</h2>
@@ -308,6 +322,26 @@
           class="str"
         >"your-project-token"</span> });
       </div>
+      <table class="field-table">
+        <tr>
+          <th>Field</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+        <tr>
+          <td><code>token</code></td>
+          <td>string</td>
+          <td>Your project token from the <a href="/app">dashboard</a></td>
+        </tr>
+        <tr>
+          <td><code>baseUrl</code></td>
+          <td>string?</td>
+          <td>
+            Optional server URL for self-hosted instances (defaults to
+            <code>https://anomalisa.uriv.me</code>)
+          </td>
+        </tr>
+      </table>
       <p>Each anomaly has:</p>
       <table class="field-table">
         <tr>
@@ -364,11 +398,47 @@
         </tr>
       </table>
 
+      <h2>getEventCounts</h2>
+      <p>
+        Fetches hourly event count buckets per event name for a project.
+      </p>
+      <div class="code-block" tabindex="0">
+        <span class="kw">const</span> { events } = <span class="kw"
+        >await</span> <span class="fn">getEventCounts</span>({ token: <span
+          class="str"
+        >"your-project-token"</span> });
+      </div>
+      <table class="field-table">
+        <tr>
+          <th>Field</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+        <tr>
+          <td><code>token</code></td>
+          <td>string</td>
+          <td>Your project token from the <a href="/app">dashboard</a></td>
+        </tr>
+        <tr>
+          <td><code>baseUrl</code></td>
+          <td>string?</td>
+          <td>
+            Optional server URL for self-hosted instances (defaults to
+            <code>https://anomalisa.uriv.me</code>)
+          </td>
+        </tr>
+      </table>
+      <p>
+        Returns <code>{ events: Record&lt;string, { bucket: string; count: number }[]&gt; }</code>.
+      </p>
+
       <h2>captureClientErrors</h2>
       <p>
         Attaches global browser <code>error</code> and
         <code>unhandledrejection</code> listeners and sends anonymized client
-        error events without storing PII.
+        error events without storing PII. Concurrent errors are queued in a
+        bounded queue (10 pending events) and network failures are swallowed so
+        they never leak unhandled rejections into the host page.
       </p>
       <div class="code-block" tabindex="0">
         <span class="fn">captureClientErrors</span>({ token: <span class="str"
@@ -388,9 +458,92 @@
         <tr>
           <td><code>userId</code></td>
           <td>string?</td>
-          <td>Optional user identifier (defaults to <code>"anonymous"</code>)</td>
+          <td>Optional user identifier (omitted from payload when unset)</td>
+        </tr>
+        <tr>
+          <td><code>baseUrl</code></td>
+          <td>string?</td>
+          <td>
+            Optional server URL for self-hosted instances (defaults to
+            <code>https://anomalisa.uriv.me</code>)
+          </td>
         </tr>
       </table>
+
+      <h2>Signed Webhooks</h2>
+      <p>
+        Configure a webhook URL in your project settings to receive anomaly
+        POST payloads with a 5-second request timeout. Pro plans can configure a
+        signing secret to receive an <code>X-Anomalisa-Signature</code> header
+        formatted as <code>t=&lt;unix-seconds&gt;,v1=&lt;hex-hmac-sha256&gt;</code>,
+        computed over <code>`${timestamp}.${rawBody}`</code>. Failed deliveries
+        retry on 5xx and network errors; 4xx responses fail immediately.
+      </p>
+      <div class="code-block" tabindex="0">{
+  <span class="str">"projectId"</span>: <span class="str">"abc-123"</span>,
+  <span class="str">"eventName"</span>: <span class="str">"purchase"</span>,
+  <span class="str">"bucket"</span>: <span class="str">"2026-02-23T14"</span>,
+  <span class="str">"expected"</span>: <span class="num">48.5</span>,
+  <span class="str">"actual"</span>: <span class="num">3</span>,
+  <span class="str">"zScore"</span>: <span class="num">4.21</span>,
+  <span class="str">"metric"</span>: <span class="str">"totalCount"</span>,
+  <span class="str">"detectedAt"</span>: <span class="str">"2026-02-23T15:00:01.234Z"</span>
+}</div>
+      <p>
+        Verify signatures in any runtime with Web Crypto using
+        <code>verifyWebhookSignature</code>:
+      </p>
+      <div class="code-block" tabindex="0">
+        <span class="kw">const</span> valid = <span class="kw">await</span>
+        <span class="fn">verifyWebhookSignature</span>({<br />
+        &nbsp;&nbsp;payload: rawBody,<br />
+        &nbsp;&nbsp;signature: req.headers.get(<span class="str">"x-anomalisa-signature"</span>) ?? <span class="str">""</span>,<br />
+        &nbsp;&nbsp;secret: webhookSecret,<br />
+        });
+      </div>
+
+      <h2>Framework examples</h2>
+      <p><strong style="color: #ccc">Cloudflare Workers</strong></p>
+      <div class="code-block" tabindex="0"><span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">export default</span> {
+  <span class="kw">async</span> <span class="fn">fetch</span>(req, env, ctx) {
+    ctx.waitUntil(<span class="fn">sendEvent</span>({ token: env.ANOMALISA_TOKEN, eventName: <span class="str">"request"</span> }));
+    <span class="kw">return new</span> Response(<span class="str">"ok"</span>);
+  },
+};</div>
+      <p><strong style="color: #ccc">Next.js App Router</strong></p>
+      <div class="code-block" tabindex="0"><span class="kw">import</span> { <span class="fn">sendEvent</span>, <span class="fn">verifyWebhookSignature</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">export async function</span> <span class="fn">POST</span>(req: Request) {
+  <span class="kw">const</span> payload = <span class="kw">await</span> req.text();
+  <span class="kw">const</span> valid = <span class="kw">await</span> <span class="fn">verifyWebhookSignature</span>({
+    payload,
+    signature: req.headers.get(<span class="str">"x-anomalisa-signature"</span>) ?? <span class="str">""</span>,
+    secret: process.env.ANOMALISA_WEBHOOK_SECRET ?? <span class="str">""</span>,
+  });
+  <span class="kw">if</span> (!valid) <span class="kw">return new</span> Response(<span class="str">"unauthorized"</span>, { status: <span class="num">401</span> });
+  <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: process.env.ANOMALISA_TOKEN ?? <span class="str">""</span>, eventName: <span class="str">"webhook_received"</span> });
+  <span class="kw">return</span> Response.json({ ok: <span class="kw">true</span> });
+}</div>
+      <p><strong style="color: #ccc">Hono</strong></p>
+      <div class="code-block" tabindex="0"><span class="kw">import</span> { Hono } <span class="kw">from</span> <span class="str">"hono"</span>;
+<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">const</span> app = <span class="kw">new</span> Hono();
+app.post(<span class="str">"/signup"</span>, <span class="kw">async</span> (c) =&gt; {
+  <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: c.env.ANOMALISA_TOKEN, userId: <span class="str">"user-123"</span>, eventName: <span class="str">"signup"</span> });
+  <span class="kw">return</span> c.json({ ok: <span class="kw">true</span> });
+});</div>
+      <p><strong style="color: #ccc">Express</strong></p>
+      <div class="code-block" tabindex="0"><span class="kw">import</span> express <span class="kw">from</span> <span class="str">"express"</span>;
+<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">const</span> app = express();
+app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_req, res) =&gt; {
+  <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: process.env.ANOMALISA_TOKEN ?? <span class="str">""</span>, eventName: <span class="str">"purchase"</span> });
+  res.json({ ok: <span class="kw">true</span> });
+});</div>
 
       <h2>Raw HTTP (curl)</h2>
       <p>
@@ -417,8 +570,8 @@
         independently:
       </p>
       <p>
-        <strong style="color: #ccc">Total count (<code>totalCount</code>)</strong>
-        -- Uses a two-sided Poisson test (<code>p &lt; 1e-3</code>) when
+        <strong style="color: #ccc">Total count (<code>totalCount</code>):</strong>
+        Uses a two-sided Poisson test (<code>p &lt; 1e-3</code>) when
         variance is near-Poisson, falling back to <code>3σ</code>
         (<code>zScoreThreshold = 3</code>) when overdispersed
         (<code>stdDev &gt; max(1, sqrt(mean))</code>). Also includes cold-start
@@ -427,23 +580,23 @@
         (<code>byHour:&lt;HH&gt;</code>) seasonality.
       </p>
       <p>
-        <strong style="color: #ccc">Percentage spike (<code>percentageSpike</code>)</strong>
-        -- Fires when an hourly count is <code>&gt;100%</code> above the
+        <strong style="color: #ccc">Percentage spike (<code>percentageSpike</code>):</strong>
+        Fires when an hourly count is <code>&gt;100%</code> above the
         rolling mean (<code>diff &gt;= 3</code>, <code>mean &gt;= 10</code>,
         <code>z &gt;= 2.5</code>) and is not explained by
         <code>byHour:&lt;HH&gt;</code> seasonality.
       </p>
       <p>
-        <strong style="color: #ccc">Percentage drop (<code>percentageDrop</code>)</strong>
-        -- Fires on a single-hour <code>&gt;50%</code> drop
+        <strong style="color: #ccc">Percentage drop (<code>percentageDrop</code>):</strong>
+        Fires on a single-hour <code>&gt;50%</code> drop
         (<code>mean &gt;= 30</code>, <code>diff &gt;= 3</code>,
         <code>z &gt;= 1.05</code>) or a rolling 2h/6h/24h drop compared to the
         prior 3-6 days (<code>z &gt;= 2.5</code>; skipped for error/failure
         events).
       </p>
       <p>
-        <strong style="color: #ccc">Per-user spikes (<code>userSpike</code>)</strong>
-        -- Tracks <code>max_user_counts</code> (the highest single-user count
+        <strong style="color: #ccc">Per-user spikes (<code>userSpike</code>):</strong>
+        Tracks <code>max_user_counts</code> (the highest single-user count
         per hourly bucket) into a per-event <code>"perUser"</code> Welford
         baseline (<code>0.98</code> decay), and alerts when any single user's
         current-hour count exceeds it by <code>&gt; 3.5σ</code>
@@ -451,11 +604,11 @@
         <code>count &gt;= 5</code> if <code>0 &lt; mean &lt; 1</code>).
       </p>
       <p>
-        <strong style="color: #ccc">Conversion drops (<code>conversionDrop</code>)</strong>
-        -- Zero-config cross-event funnel detection. Automatically discovers
-        strongly coupled event pairs (<code>A → B</code>, baseline conversion
+        <strong style="color: #ccc">Conversion drops (<code>conversionDrop</code>):</strong>
+        Zero-config cross-event funnel detection. Automatically discovers
+        strongly coupled event pairs (<code>A -&gt; B</code>, baseline conversion
         <code>&ge; 25%</code>) from daily unique identified users (<code>&ge; 15</code>
-        distinct users) and alerts once daily when the 2–4 day conversion rate
+        distinct users) and alerts once daily when the 2-4 day conversion rate
         drops significantly below the prior 14-day baseline (<code>z &le; -3.0</code>
         using a two-way day + user-cluster overdispersed z-score,
         <code>&ge; 8</code> percentage points and <code>&ge; 10%</code> relative
@@ -463,10 +616,10 @@
         and returning baseline converters stay healthy, with root-cause deduplication).
       </p>
 
-      <h2>Self-hosting</h2>
+      <h2 id="self-hosting">Self-hosting</h2>
       <p>
         Clone the repository, configure <code>.env</code> with your database,
-        auth, and email credentials, and run the server with Deno:
+        auth, email, and billing credentials, and run the server with Deno:
       </p>
       <div class="code-block" tabindex="0">
 <span class="comment"># Required</span>
@@ -475,9 +628,12 @@ TURSO_AUTH_TOKEN=your-turso-auth-token
 INSTANTDB_APP_ID=your-instantdb-app-id
 INSTANTDB_ADMIN_TOKEN=your-instantdb-admin-token
 AGENTMAIL_API_KEY=your-agentmail-api-key
-
-<span class="comment"># Optional (enables automatic GitHub issue triage)</span>
 GEMINI_API_KEY=your-gemini-api-key
+STRIPE_SECRET_KEY=your-stripe-secret-key
+STRIPE_WEBHOOK_SECRET=your-stripe-webhook-secret
+
+<span class="comment"># Optional (falls back to inline $15/mo recurring price)</span>
+STRIPE_PRO_PRICE_ID=your-stripe-pro-price-id
 
 <span class="comment"># Optional (only for self-hosted InstantDB; omit to use InstantDB Cloud)</span>
 INSTANTDB_API_URI=https://api.instantdb.example.com

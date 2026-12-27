@@ -17,12 +17,12 @@ This is also fully open source. Run it yourself, fork it, rip it apart.
 
 ## how it works
 
-You send events with a project token and user id. Anomalisa counts them in
+You send events with a project token and optional user id. Anomalisa counts them in
 hourly buckets (`YYYY-MM-DDTHH`) and maintains a decaying Welford's online
 algorithm baseline (`statsDecay = 0.98`, `minDataPoints = 3`,
 `minColdStartCount = 5`) per event.
 
-It tracks four metrics independently:
+It tracks five metrics independently:
 
 - **`totalCount`**: Uses a two-sided Poisson test (`p < 1e-3`, encoding
   `-log10(p)` in `zScore`) when variance is near-Poisson, falling back to `3σ`
@@ -39,6 +39,11 @@ It tracks four metrics independently:
   hourly bucket) into a per-event `"perUser"` Welford baseline (`0.98` decay),
   and alerts when any single user's current-hour count exceeds it by `> 3.5σ`
   (`minDataPoints = 3`, `count >= 3`, and `count >= 5` if `0 < mean < 1`).
+- **`conversionDrop`**: Zero-config cross-event funnel detection. Discovers
+  coupled event pairs (`A -> B`, baseline conversion `>= 25%`) from daily unique
+  identified users (`>= 15` distinct users) and alerts once daily when the 2-4
+  day conversion rate drops significantly below the prior 14-day baseline
+  (`z <= -3.0`, `>= 8` percentage points and `>= 10%` relative drop).
 
 No configuration needed. It learns from the data, applies a 48-hour directional
 cooldown to prevent alert spam unless an anomaly escalates by >2x, and stays
@@ -97,9 +102,26 @@ Each anomaly looks like:
 }
 ```
 
-`metric` can be `"totalCount"`, `"percentageSpike"`, `"percentageDrop"`, or
-`"userSpike"`. For per-user spikes, `metric` is `"userSpike"` and `userId` is
-included.
+`metric` can be `"totalCount"`, `"percentageSpike"`, `"percentageDrop"`,
+`"userSpike"`, or `"conversionDrop"`. For per-user spikes, `metric` is
+`"userSpike"` and `userId` is included.
+
+Pass an optional `baseUrl` (defaults to `"https://anomalisa.uriv.me"`) to
+`sendEvent`, `getAnomalies`, `getEventCounts`, or `captureClientErrors` when
+pointing at a self-hosted instance.
+
+Verify signed webhook deliveries (`X-Anomalisa-Signature`) using Web Crypto
+HMAC-SHA256:
+
+```ts
+import { verifyWebhookSignature } from "anomalisa";
+
+const valid = await verifyWebhookSignature({
+  payload: rawBody,
+  signature: req.headers.get("x-anomalisa-signature") ?? "",
+  secret: process.env.ANOMALISA_WEBHOOK_SECRET ?? "",
+});
+```
 
 Capture frontend browser errors automatically (filters out bots, browser
 extensions, and opaque cross-origin noise; sends zero PII):

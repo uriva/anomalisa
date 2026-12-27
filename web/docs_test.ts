@@ -1,4 +1,9 @@
-import { assert, assertEquals, assertFalse } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertFalse,
+  assertStringIncludes,
+} from "@std/assert";
 import { z } from "zod/v4";
 import { apiDefinition } from "../src/api.ts";
 
@@ -26,4 +31,35 @@ Deno.test("web/docs.html curl example sends a valid typed-api sendEvent payload"
   assertEquals(parsed.endpoint, "sendEvent");
   assert(parsed.payload.token.length > 0);
   assert(parsed.payload.eventName.length > 0);
+});
+
+Deno.test("web/docs.html documents SDK additions, webhooks, frameworks, and self-hosting anchor", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  assertStringIncludes(html, "conversionDrop");
+  assertStringIncludes(html, "getEventCounts");
+  assertStringIncludes(html, "baseUrl");
+  assertStringIncludes(html, "X-Anomalisa-Signature");
+  assertStringIncludes(html, "verifyWebhookSignature");
+  assertStringIncludes(html, "Cloudflare Workers");
+  assertStringIncludes(html, "Next.js App Router");
+  assertStringIncludes(html, "Hono");
+  assertStringIncludes(html, "Express");
+  assertStringIncludes(html, 'id="self-hosting"');
+  assertStringIncludes(html, "STRIPE_SECRET_KEY");
+  assertStringIncludes(html, "STRIPE_WEBHOOK_SECRET");
+  assertStringIncludes(html, "STRIPE_PRO_PRICE_ID");
+});
+
+Deno.test("web/docs.html has clean plain punctuation without em/en dashes or prose -- separators", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  assertEquals(html.match(/[—–]/g), null);
+  assertEquals(html.match(/\s--\s/g), null);
+});
+
+Deno.test("README.md mentions conversionDrop and does not point to missing webhook docs", async () => {
+  const readme = await Deno.readTextFile(
+    new URL("../README.md", import.meta.url),
+  );
+  assertStringIncludes(readme, "conversionDrop");
+  assertFalse(readme.toLowerCase().includes("missing webhook"));
 });

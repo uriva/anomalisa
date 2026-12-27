@@ -1,10 +1,17 @@
 import type { Anomaly, Metric } from "./src/types.ts";
 import { withRetry } from "./src/retry.ts";
 
-const serverUrl = "https://anomalisa.uriv.me";
+const defaultServerUrl = "https://anomalisa.uriv.me";
 const clientRequestTimeoutMs = 5_000;
+const maxQueuedClientErrors = 10;
 
-const postJson = async <input, output>(params: input): Promise<output> => {
+const normalizeBaseUrl = (baseUrl?: string): string =>
+  (baseUrl?.trim() || defaultServerUrl).replace(/\/+$/, "");
+
+const postJson = async <input, output>(
+  url: string,
+  params: input,
+): Promise<output> => {
   const controller = new AbortController();
   const timer = setTimeout(
     () =>
@@ -16,7 +23,7 @@ const postJson = async <input, output>(params: input): Promise<output> => {
       ),
     clientRequestTimeoutMs,
   );
-  const response = await fetch(serverUrl, {
+  const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
@@ -27,32 +34,101 @@ const postJson = async <input, output>(params: input): Promise<output> => {
   );
 };
 
-const client = <input, output>(params: input): Promise<output> =>
-  withRetry(2, 500, (p: input) => postJson<input, output>(p))(params);
+const client =
+  (baseUrl?: string) => <input, output>(params: input): Promise<output> =>
+    withRetry(
+      2,
+      500,
+      (p: input) => postJson<input, output>(normalizeBaseUrl(baseUrl), p),
+    )(params);
 
 export type SendEventPayload = {
   token: string;
   userId?: string;
   eventName: string;
+  baseUrl?: string;
 };
+
+export type EventCountBucket = {
+  bucket: string;
+  count: number;
+};
+
+export type EventCounts = Record<string, EventCountBucket[]>;
 
 export type { Anomaly, Metric };
 
 export const sendEvent: (
   payload: SendEventPayload,
-) => Promise<Record<string, never>> = (payload) =>
-  client({ endpoint: "sendEvent", payload });
+) => Promise<Record<string, never>> = ({ baseUrl, ...payload }) =>
+  client(baseUrl)({ endpoint: "sendEvent", payload });
 
 export const getAnomalies: (
-  payload: { token: string },
-) => Promise<{ anomalies: Anomaly[] }> = (payload) =>
-  client({ endpoint: "getAnomalies", payload });
+  payload: { token: string; baseUrl?: string },
+) => Promise<{ anomalies: Anomaly[] }> = ({ baseUrl, ...payload }) =>
+  client(baseUrl)({ endpoint: "getAnomalies", payload });
 
 export const getEventCounts: (
-  payload: { token: string },
-) => Promise<{
-  events: Record<string, { bucket: string; count: number }[]>;
-}> = (payload) => client({ endpoint: "getEventCounts", payload });
+  payload: { token: string; baseUrl?: string },
+) => Promise<{ events: EventCounts }> = ({ baseUrl, ...payload }) =>
+  client(baseUrl)({ endpoint: "getEventCounts", payload });
+
+const hmacSha256Hex = async (
+  secret: string,
+  message: string,
+): Promise<string> => {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(message),
+  );
+  return Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+};
+
+const constantTimeEqualHex = (a: string, b: string): boolean =>
+  a.length === b.length &&
+  Array.from(
+      { length: a.length },
+      (_, i) => a.charCodeAt(i) ^ b.charCodeAt(i),
+    ).reduce((diff, xor) => diff | xor, 0) === 0;
+
+const parseSignatureHeader = (sigHeader: string) => {
+  const pairs = sigHeader
+    .split(",")
+    .map((part) => part.trim().split("=", 2))
+    .filter((pair) => pair.length === 2);
+  const timestampEntry = pairs.find(([k]) => k === "t");
+  const timestamp = timestampEntry ? timestampEntry[1] : "";
+  const signatures = pairs
+    .filter(([k, v]) => k === "v1" && Boolean(v))
+    .map(([, v]) => v.toLowerCase());
+  return { timestamp, signatures };
+};
+
+export const verifyWebhookSignature = async (
+  { payload, signature, secret }: {
+    payload: string;
+    signature: string;
+    secret: string;
+  },
+): Promise<boolean> => {
+  if (!secret || !signature) return false;
+  const { timestamp, signatures } = parseSignatureHeader(signature);
+  if (!/^\d+$/.test(timestamp) || signatures.length === 0) return false;
+  const expectedHex = await hmacSha256Hex(secret, `${timestamp}.${payload}`);
+  return signatures.filter((sig) => constantTimeEqualHex(sig, expectedHex))
+    .length > 0;
+};
 
 export const renderErrorEvent = "client_render_error";
 export const uncaughtErrorEvent = "client_error";
@@ -592,23 +668,47 @@ export const installClientErrorSuppression = (
 
 export const installEventRejectionSuppression = installClientErrorSuppression;
 
-const report = (token: string, userId: string | undefined) => {
-  const state = { reporting: false };
-  return (eventName: string) => {
-    if (state.reporting) return;
+const report = (
+  token: string,
+  userId: string | undefined,
+  baseUrl: string | undefined,
+) => {
+  const state: { reporting: boolean; queue: string[] } = {
+    reporting: false,
+    queue: [],
+  };
+  const drain = (): void => {
+    if (state.reporting || state.queue.length === 0) return;
+    const eventName = state.queue.shift();
+    if (!eventName) return;
     state.reporting = true;
-    sendEvent({ token, eventName, ...(userId ? { userId } : {}) })
+    sendEvent({
+      token,
+      eventName,
+      ...(userId ? { userId } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
+    })
       .catch(() => {})
       .finally(() => {
         state.reporting = false;
+        drain();
       });
+  };
+  return (eventName: string) => {
+    if (state.queue.length >= maxQueuedClientErrors) return;
+    state.queue.push(eventName);
+    drain();
   };
 };
 
 export const captureClientErrors = (
-  { token, userId }: { token: string; userId?: string },
+  { token, userId, baseUrl }: {
+    token: string;
+    userId?: string;
+    baseUrl?: string;
+  },
 ): (eventName: string) => void => {
-  const capture = report(token, userId);
+  const capture = report(token, userId, baseUrl);
   if (typeof globalThis.addEventListener === "function") {
     globalThis.addEventListener(
       "error",

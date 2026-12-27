@@ -96,6 +96,7 @@ Deno.test("GET known public routes return 200", async () => {
     "/llms.txt",
     "/og.png",
     "/icon.png",
+    "/favicon.ico",
   ];
   const responses = await Promise.all(paths.map(get));
   await Promise.all(
@@ -215,7 +216,10 @@ Deno.test("GET and HEAD /guides render the guide index", async () => {
   assertStringIncludes(html, '<meta name="description"');
   assertStringIncludes(html, 'property="og:title"');
   assertStringIncludes(html, 'property="og:description"');
-  assertStringIncludes(html, 'property="og:url" content="https://anomalisa.uriv.me/guides"');
+  assertStringIncludes(
+    html,
+    'property="og:url" content="https://anomalisa.uriv.me/guides"',
+  );
   assertStringIncludes(html, 'href="/"');
   assertStringIncludes(html, 'href="/docs"');
   assertStringIncludes(html, 'href="/app"');
@@ -257,7 +261,10 @@ Deno.test("GET and HEAD /guides/:slug serve complete SEO-ready TechArticle guide
       assertEquals(ld["@context"], "https://schema.org");
       assertEquals(ld["@type"], "TechArticle");
       assertEquals(ld.url, url);
-      assertEquals(typeof ld.headline === "string" && ld.headline.length > 0, true);
+      assertEquals(
+        typeof ld.headline === "string" && ld.headline.length > 0,
+        true,
+      );
       assertEquals(
         typeof ld.description === "string" && ld.description.length > 0,
         true,
@@ -266,7 +273,11 @@ Deno.test("GET and HEAD /guides/:slug serve complete SEO-ready TechArticle guide
       assertSequentialHeadings(html, path);
 
       const preTags = Array.from(html.matchAll(/<pre\b[^>]*>/g), (m) => m[0]);
-      assertEquals(preTags.length > 0, true, `Expected <pre> code blocks on ${path}`);
+      assertEquals(
+        preTags.length > 0,
+        true,
+        `Expected <pre> code blocks on ${path}`,
+      );
       preTags.forEach((tag) => assertStringIncludes(tag, 'tabindex="0"'));
 
       assertStringIncludes(html, 'href="/"');
@@ -281,7 +292,10 @@ Deno.test("GET and HEAD /guides/:slug serve complete SEO-ready TechArticle guide
 
       const headRes = await head(path);
       assertEquals(headRes.status, 200);
-      assertStringIncludes(headRes.headers.get("content-type") ?? "", "text/html");
+      assertStringIncludes(
+        headRes.headers.get("content-type") ?? "",
+        "text/html",
+      );
       assertEquals(await headRes.text(), "");
     }),
   );
@@ -316,3 +330,44 @@ Deno.test("sitemap.xml and llms.txt include /guides and all guide URLs", async (
     assertStringIncludes(llms, url);
   });
 });
+
+Deno.test("GET and HEAD /favicon.ico return 200 with image content-type", async () => {
+  const res = await get("/favicon.ico");
+  assertEquals(res.status, 200);
+  assertStringIncludes(res.headers.get("content-type") ?? "", "image/");
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  assertEquals(bytes.length > 0, true);
+
+  const headRes = await head("/favicon.ico");
+  assertEquals(headRes.status, 200);
+  assertStringIncludes(headRes.headers.get("content-type") ?? "", "image/");
+  assertEquals(await headRes.text(), "");
+});
+
+Deno.test("static routes succeed when TURSO_DATABASE_URL is unset", () =>
+  withEnv({
+    TURSO_DATABASE_URL: undefined,
+    TURSO_AUTH_TOKEN: undefined,
+  })(async () => {
+    const paths = [
+      "/",
+      "/docs",
+      "/guides",
+      "/guides/conversion-drop-alerts",
+      "/sitemap.xml",
+      "/robots.txt",
+      "/llms.txt",
+      "/og.png",
+      "/icon.png",
+      "/favicon.ico",
+      "/privacy",
+      "/terms",
+    ];
+    const responses = await Promise.all(paths.map(get));
+    await Promise.all(
+      responses.map(async (res, index) => {
+        assertEquals(res.status, 200, `Expected 200 for ${paths[index]}`);
+        await res.body?.cancel();
+      }),
+    );
+  }));

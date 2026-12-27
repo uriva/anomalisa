@@ -55,15 +55,26 @@ export const createTursoClient = (): Client =>
 const {
   inject: injectTursoClient,
   access: scopedTursoClient,
-} = context((): Client | null => null);
+} = context((): (() => Client) | null => null);
+
+const createLazyTursoScope = () => {
+  const slot: { client: Client | null } = { client: null };
+  return {
+    get: (): Client => {
+      if (!slot.client) slot.client = createTursoClient();
+      return slot.client;
+    },
+    close: () => slot.client?.close(),
+  };
+};
 
 export const withScopedTurso = <T>(fn: () => Promise<T>): Promise<T> => {
-  const client = createTursoClient();
-  return injectTursoClient(() => client)(fn)().finally(() => client.close());
+  const scope = createLazyTursoScope();
+  return injectTursoClient(() => scope.get)(fn)().finally(scope.close);
 };
 
 export const getTurso = (): Client =>
-  scopedTursoClient() ?? createTursoClient();
+  scopedTursoClient()?.() ?? createTursoClient();
 
 export const conversionSchemaStatements: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_user_counts_project_bucket

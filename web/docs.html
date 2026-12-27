@@ -128,12 +128,19 @@
       margin: 0 auto;
       padding: 3rem 1.5rem;
     }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 2.5rem;
+    }
     .logo {
       font-size: 1.5rem;
       font-weight: 700;
       color: #fff;
       letter-spacing: -0.03em;
-      margin-bottom: 2.5rem;
     }
     .logo a {
       color: #fff;
@@ -142,14 +149,32 @@
       text-decoration: none;
       opacity: 0.8;
     }
+    .topnav {
+      display: flex;
+      gap: 1.25rem;
+      font-size: 0.85rem;
+    }
+    .topnav a {
+      color: #a1a1aa;
+    }
+    .topnav a:hover {
+      color: #fff;
+    }
+    h1 {
+      font-size: 1.65rem;
+      color: #fff;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      margin-bottom: 0.65rem;
+    }
+    .intro {
+      margin-bottom: 2rem;
+    }
     h2 {
       font-size: 1.1rem;
       color: #fff;
       margin: 2.5rem 0 0.75rem;
       font-weight: 600;
-    }
-    h2:first-of-type {
-      margin-top: 0;
     }
     p {
       font-size: 0.9rem;
@@ -242,13 +267,27 @@
   </head>
   <body>
     <div class="page">
-      <div class="logo">
-        <a href="/">anomalisa</a> <span
-          style="font-size: 0.85rem; color: #8b8b96; font-weight: 400"
-        >docs</span>
-      </div>
+      <header class="topbar">
+        <div class="logo">
+          <a href="/">anomalisa</a> <span
+            style="font-size: 0.85rem; color: #8b8b96; font-weight: 400"
+          >docs</span>
+        </div>
+        <nav class="topnav" aria-label="Primary navigation">
+          <a href="/">Home</a>
+          <a href="/guides">Guides</a>
+          <a href="/app">Dashboard</a>
+        </nav>
+      </header>
 
-      <h2>Install</h2>
+      <main>
+        <h1>Documentation</h1>
+        <p class="intro">
+          Install the SDK, send events from your app, and let statistical
+          baselines alert you when something breaks.
+        </p>
+
+        <h2>Install</h2>
       <div class="code-block" tabindex="0">npm i anomalisa</div>
       <p>Or with Deno:</p>
       <div class="code-block" tabindex="0">deno add npm:anomalisa</div>
@@ -665,10 +704,12 @@ deno run --allow-net --allow-env --allow-read src/server.ts</div>
         <a href="/guides/conversion-drop-alerts">Zero-config conversion drop alerts</a><br />
         <a href="/guides">Browse all guides</a>
       </p>
+      </main>
 
       <div class="footer">
         <span>anomalisa</span>
         <div class="footer-links">
+          <a href="/guides">Guides</a>
           <a href="/app">Dashboard</a>
           <a href="https://github.com/uriva/anomalisa" target="_blank"
           >GitHub</a>

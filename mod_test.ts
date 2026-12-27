@@ -1,10 +1,14 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import {
   captureClientErrors,
   errorEventNames,
+  getAnomalies,
+  getEventCounts,
   isBotUserAgent,
   isIgnorable,
   messageOf,
+  sendEvent,
+  verifyWebhookSignature,
 } from "./mod.ts";
 
 Deno.test("captureClientErrors — filters out opaque cross-origin Script error and resource load errors", async () => {
@@ -625,4 +629,259 @@ Deno.test("errorEventNames returns base + detail for actionable errors and empty
   );
   assertEquals(events[1].length, 120);
   assertEquals(events[1].startsWith("client_render_error: "), true);
+});
+
+const signHeader = async (
+  body: string,
+  secret: string,
+  timestampSeconds: number,
+): Promise<string> => {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(`${timestampSeconds}.${body}`),
+  );
+  const hex = Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `t=${timestampSeconds},v1=${hex}`;
+};
+
+const withStubbedFetch = async (
+  handler: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+  fn: () => Promise<void>,
+): Promise<void> => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = handler;
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+};
+
+Deno.test("SDK methods use default baseUrl and support custom baseUrl with trailing slash stripped", async () => {
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+
+  await withStubbedFetch(
+    (input, init) => {
+      calls.push({
+        url: String(input),
+        body: JSON.parse(String(init?.body ?? "{}")),
+      });
+      return Promise.resolve(
+        new Response(JSON.stringify({ anomalies: [], events: {} }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    },
+    async () => {
+      await sendEvent({ token: "tok", eventName: "signup" });
+      await sendEvent({
+        token: "tok",
+        userId: "u1",
+        eventName: "purchase",
+        baseUrl: "https://selfhosted.example.com///",
+      });
+      await getAnomalies({
+        token: "tok",
+        baseUrl: "https://selfhosted.example.com/",
+      });
+      await getEventCounts({
+        token: "tok",
+        baseUrl: "https://selfhosted.example.com/",
+      });
+    },
+  );
+
+  assertEquals(calls.length, 4);
+  assertEquals(calls[0].url, "https://anomalisa.uriv.me");
+  assertEquals(calls[0].body, {
+    endpoint: "sendEvent",
+    payload: { token: "tok", eventName: "signup" },
+  });
+  assertEquals(calls[1].url, "https://selfhosted.example.com");
+  assertEquals(calls[1].body, {
+    endpoint: "sendEvent",
+    payload: { token: "tok", userId: "u1", eventName: "purchase" },
+  });
+  assertEquals(calls[2].url, "https://selfhosted.example.com");
+  assertEquals(calls[2].body, {
+    endpoint: "getAnomalies",
+    payload: { token: "tok" },
+  });
+  assertEquals(calls[3].url, "https://selfhosted.example.com");
+  assertEquals(calls[3].body, {
+    endpoint: "getEventCounts",
+    payload: { token: "tok" },
+  });
+});
+
+Deno.test("sendEvent fails immediately on HTTP 4xx without retrying", async () => {
+  const state = { attempts: 0 };
+  await withStubbedFetch(
+    () => {
+      state.attempts += 1;
+      return Promise.resolve(new Response("invalid token", { status: 401 }));
+    },
+    async () => {
+      await assertRejects(
+        () => sendEvent({ token: "bad", eventName: "signup" }),
+        Error,
+        "HTTP 401: invalid token",
+      );
+    },
+  );
+  assertEquals(state.attempts, 1);
+});
+
+Deno.test("verifyWebhookSignature validates X-Anomalisa-Signature headers", async () => {
+  const payload = JSON.stringify({
+    projectId: "proj-1",
+    eventName: "signup",
+    bucket: "2026-02-23T14",
+    expected: 10,
+    actual: 45,
+    zScore: 5.2,
+    detectedAt: "2026-02-23T15:00:00.000Z",
+    metric: "totalCount",
+  });
+  const secret = "whsec_unit_test_secret";
+  const signature = await signHeader(payload, secret, 1700000000);
+
+  assertEquals(
+    await verifyWebhookSignature({ payload, signature, secret }),
+    true,
+  );
+  assertEquals(
+    await verifyWebhookSignature({
+      payload: payload + " ",
+      signature,
+      secret,
+    }),
+    false,
+  );
+  assertEquals(
+    await verifyWebhookSignature({
+      payload,
+      signature,
+      secret: "whsec_wrong",
+    }),
+    false,
+  );
+  assertEquals(
+    await verifyWebhookSignature({
+      payload,
+      signature: "t=1700000000,v1=deadbeef",
+      secret,
+    }),
+    false,
+  );
+  assertEquals(
+    await verifyWebhookSignature({
+      payload,
+      signature: "invalid-header",
+      secret,
+    }),
+    false,
+  );
+  assertEquals(
+    await verifyWebhookSignature({
+      payload,
+      signature: "t=notanumber,v1=deadbeef",
+      secret,
+    }),
+    false,
+  );
+  assertEquals(
+    await verifyWebhookSignature({ payload, signature, secret: "" }),
+    false,
+  );
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+Deno.test("captureClientErrors queues concurrent errors, forwards baseUrl, caps queue, and swallows failures", async () => {
+  const sent: { url: string; eventName: string; userId?: string }[] = [];
+  const resolvers: (() => void)[] = [];
+  const originalAddEventListenerDesc = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "addEventListener",
+  );
+  Object.defineProperty(globalThis, "addEventListener", {
+    configurable: true,
+    value: () => {},
+  });
+
+  const settleAll = async (remaining = 30): Promise<void> => {
+    await tick();
+    const next = resolvers.shift();
+    if (!next) {
+      return remaining > 0 ? settleAll(remaining - 1) : undefined;
+    }
+    next();
+    return settleAll(remaining);
+  };
+
+  try {
+    await withStubbedFetch(
+      (input, init) => {
+        const parsed = JSON.parse(String(init?.body ?? "{}"));
+        sent.push({
+          url: String(input),
+          eventName: parsed.payload.eventName,
+          userId: parsed.payload.userId,
+        });
+        return new Promise<Response>((resolve) => {
+          resolvers.push(() => {
+            resolve(
+              parsed.payload.eventName === "err-1"
+                ? new Response("rejected", { status: 400 })
+                : new Response("{}", { status: 200 }),
+            );
+          });
+        });
+      },
+      async () => {
+        const capture = captureClientErrors({
+          token: "tok",
+          userId: "u42",
+          baseUrl: "https://selfhosted.example.com/",
+        });
+        Array.from({ length: 15 }, (_, i) => `err-${i + 1}`).forEach(capture);
+
+        assertEquals(sent.length, 1);
+        assertEquals(sent[0], {
+          url: "https://selfhosted.example.com",
+          eventName: "err-1",
+          userId: "u42",
+        });
+
+        await settleAll();
+      },
+    );
+  } finally {
+    if (originalAddEventListenerDesc) {
+      Object.defineProperty(
+        globalThis,
+        "addEventListener",
+        originalAddEventListenerDesc,
+      );
+    }
+  }
+
+  assertEquals(sent.length, 11);
+  assertEquals(
+    sent.map((s) => s.eventName),
+    Array.from({ length: 11 }, (_, i) => `err-${i + 1}`),
+  );
 });

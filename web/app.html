@@ -437,16 +437,86 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
       gap: 0.5rem;
       margin-bottom: 0.4rem;
     }
     .quickstart-header h2 {
       margin-bottom: 0;
     }
+    .quickstart-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .listening-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      margin-top: 0.5rem;
+      font-size: 0.8rem;
+      color: #6ee7b7;
+    }
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      display: inline-block;
+      animation: pulse-ring 1.6s ease-in-out infinite;
+    }
+    @keyframes pulse-ring {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.35;
+        transform: scale(0.8);
+      }
+    }
     .quickstart-tabs {
       display: flex;
+      flex-wrap: wrap;
       gap: 0.25rem;
       margin-top: 0.75rem;
+    }
+    .settings-details {
+      background: #111;
+      border: 1px solid #222;
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .settings-details[open] {
+      padding-bottom: 1rem;
+    }
+    .settings-summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    .settings-summary::-webkit-details-marker {
+      display: none;
+    }
+    .settings-summary h2 {
+      margin-bottom: 0;
+      font-size: 1rem;
+    }
+    .settings-summary::after {
+      content: "+";
+      color: #666;
+      font-family: monospace;
+      font-size: 1rem;
+    }
+    .settings-details[open] .settings-summary {
+      margin-bottom: 0.85rem;
+    }
+    .settings-details[open] .settings-summary::after {
+      content: "-";
     }
     .quickstart-tab {
       background: #1a1a1a;
@@ -540,13 +610,16 @@
         : "https://anomalisa.uriv.me/";
 
     const buildQuickstartSnippets = (token) => {
+      const tokenJson = JSON.stringify(token);
       const curlBody = JSON.stringify({
         endpoint: "sendEvent",
         payload: { token, userId: "user-1", eventName: "signup" },
       }).replaceAll("'", "'\\''");
       return {
         curl: `curl -X POST ${quickstartEndpointUrl()} \\\n  -H "Content-Type: application/json" \\\n  -d '${curlBody}'`,
-        js: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nawait sendEvent({\n  token: ${JSON.stringify(token)},\n  userId: "user-1",\n  eventName: "signup",\n});`,
+        js: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "signup",\n});`,
+        worker: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nexport default {\n  async fetch(req: Request, env: Env, ctx: ExecutionContext) {\n    ctx.waitUntil(sendEvent({\n      token: ${tokenJson},\n      userId: req.headers.get("cf-ray") ?? "anon",\n      eventName: "request",\n    }));\n    return new Response("ok");\n  },\n};`,
+        browser: `// npm i anomalisa\nimport { captureClientErrors } from "anomalisa";\n\ncaptureClientErrors({\n  token: ${tokenJson},\n});`,
       };
     };
 
@@ -616,15 +689,15 @@
       <div class="modal" style="position:relative">
         <button class="modal-close" id="modal-close">&times;</button>
         <h2>Sign in</h2>
-        <div class="row">
+        <form class="row" id="email-form">
           <input id="email" type="email" placeholder="you@example.com" />
-          <button class="btn-app" id="send-code">Send code</button>
-        </div>
+          <button class="btn-app" id="send-code" type="submit">Send code</button>
+        </form>
         <div id="code-section" style="display:none">
-          <div class="row" style="margin-top:0.75rem">
+          <form class="row" id="code-form" style="margin-top:0.75rem">
             <input id="code" type="text" placeholder="Enter code" />
-            <button class="btn-app" id="verify-code">Verify</button>
-          </div>
+            <button class="btn-app" id="verify-code" type="submit">Verify</button>
+          </form>
         </div>
         <p class="muted" id="login-msg" style="margin-top:0.75rem"></p>
       </div>
@@ -641,9 +714,10 @@
         if (e.target === overlay) overlay.remove();
       });
 
-      document.getElementById("send-code").addEventListener(
-        "click",
-        async () => {
+      document.getElementById("email-form").addEventListener(
+        "submit",
+        async (e) => {
+          e.preventDefault();
           const email = document.getElementById("email").value.trim();
           if (!email) return;
           sentEmail = email;
@@ -662,9 +736,10 @@
         },
       );
 
-      document.getElementById("verify-code").addEventListener(
-        "click",
-        async () => {
+      document.getElementById("code-form").addEventListener(
+        "submit",
+        async (e) => {
+          e.preventDefault();
           const code = document.getElementById("code").value.trim();
           if (!code) return;
           try {
@@ -761,6 +836,22 @@
     let selectedProjectId = null;
     let projects = [];
     let eventCountsCache = {};
+    const hasEvents = (events) =>
+      Boolean(events && Object.keys(events).length > 0);
+    const setCachedEvents = (token, events) => {
+      if (hasEvents(events)) {
+        eventCountsCache[token] = events;
+      } else {
+        delete eventCountsCache[token];
+      }
+    };
+    let eventPollTimer = null;
+    const stopEventPolling = () => {
+      if (eventPollTimer) {
+        clearInterval(eventPollTimer);
+        eventPollTimer = null;
+      }
+    };
     let unsubscribeProjects = null;
     const stopProjectsSubscription = () => {
       if (unsubscribeProjects) {
@@ -978,6 +1069,7 @@
 
     const renderProjectList = () => {
       stopProjectsSubscription();
+      stopEventPolling();
       render(`
       <div class="app-container">
         <div class="header">
@@ -993,10 +1085,10 @@
 
         <div class="section">
           <h2>Create project</h2>
-          <div class="row">
+          <form class="row" id="create-project-form">
             <input id="project-name" placeholder="Project name" />
-            <button class="btn-app" id="create-project">Create</button>
-          </div>
+            <button class="btn-app" id="create-project" type="submit">Create</button>
+          </form>
           <p class="muted" id="create-msg"></p>
         </div>
 
@@ -1011,6 +1103,7 @@
         "click",
         () => {
           stopProjectsSubscription();
+          stopEventPolling();
           if (window.posthog) window.posthog.reset();
           authenticatedCaptured = false;
           billingStatus = null;
@@ -1021,9 +1114,10 @@
       renderBillingCard();
       loadBillingStatus().then(() => renderBillingCard());
 
-      document.getElementById("create-project").addEventListener(
-        "click",
-        async () => {
+      document.getElementById("create-project").form.addEventListener(
+        "submit",
+        async (e) => {
+          e.preventDefault();
           const name = document.getElementById("project-name").value
             .trim();
           if (!name) return;
@@ -1097,7 +1191,7 @@
           apiCall("getEventCounts", { token: p.token }).then(
             (result) => {
               const events = result.events ?? {};
-              eventCountsCache[p.token] = events;
+              setCachedEvents(p.token, events);
               const meta = Array.from(
                 document.querySelectorAll(".project-meta"),
               ).find((el) => el.dataset.token === p.token);
@@ -1121,13 +1215,15 @@
       const project = projects.find((p) => p.id === selectedProjectId);
       if (!project) return renderProjectList();
       stopProjectsSubscription();
+      stopEventPolling();
 
       const cachedEvents = eventCountsCache[project.token];
-      const hasCachedEvents = Boolean(
-        cachedEvents && Object.keys(cachedEvents).length > 0,
-      );
+      const hasCachedEvents = hasEvents(cachedEvents);
       const quickstartSnippets = buildQuickstartSnippets(project.token);
       let activeQuickstartTab = "curl";
+      let awaitingFirstEvent = false;
+      let settingsExpanded = hasCachedEvents;
+      let pollInFlight = false;
 
       render(`
       <div class="app-container">
@@ -1147,18 +1243,29 @@
         </div>
         <p class="muted" id="last-event" style="margin-bottom:0.5rem">...</p>
         <p class="muted" id="test-anomaly-msg" style="margin-bottom:1.5rem"></p>
+        <div class="banner" id="first-event-banner" style="display:none"></div>
 
         <div class="quickstart-card" id="quickstart-section"${
         hasCachedEvents ? ' style="display:none"' : ""
       }>
           <div class="quickstart-header">
             <h2>Quickstart</h2>
-            <button class="btn-copy" id="copy-quickstart" type="button">Copy</button>
+            <div class="quickstart-actions">
+              <button class="btn-app" id="send-test-event" type="button" style="padding:0.35rem 0.75rem;font-size:0.8rem">Send a test event</button>
+              <button class="btn-copy" id="copy-quickstart" type="button">Copy</button>
+            </div>
           </div>
           <p class="muted">Send your first event to start building a baseline:</p>
+          <div class="listening-status" id="listening-indicator">
+            <span class="pulse-dot"></span>
+            <span>Listening for your first event...</span>
+          </div>
+          <p class="muted" id="test-event-msg" style="margin-top:0.35rem"></p>
           <div class="quickstart-tabs">
             <button class="quickstart-tab active" data-quickstart-tab="curl" type="button">curl</button>
-            <button class="quickstart-tab" data-quickstart-tab="js" type="button">JS / TS</button>
+            <button class="quickstart-tab" data-quickstart-tab="js" type="button">TypeScript</button>
+            <button class="quickstart-tab" data-quickstart-tab="worker" type="button">Cloudflare Workers</button>
+            <button class="quickstart-tab" data-quickstart-tab="browser" type="button">Browser errors</button>
           </div>
           <div class="quickstart-code-wrap">
             <pre class="quickstart-code" id="quickstart-code"></pre>
@@ -1166,8 +1273,10 @@
           <p class="quickstart-hint">Or click <strong>Send Test Anomaly</strong> above to preview an alert email right now.</p>
         </div>
 
-        <div class="section">
-          <h2>Webhook</h2>
+        <details class="section settings-details" data-settings-section="webhook"${
+        hasCachedEvents ? " open" : ""
+      }>
+          <summary class="settings-summary"><h2>Webhook</h2></summary>
           <div class="row">
             <input id="webhook-url" placeholder="https://example.com/webhook" value="${
         escapeHtml(project.webhookUrl ?? "")
@@ -1184,20 +1293,24 @@
             <p class="muted" id="webhook-secret-msg"></p>
             <div id="webhook-pro-gate"></div>
           </div>
-        </div>
+        </details>
 
-        <div class="section">
-          <h2>Team alert emails <span class="plan-badge pro" style="margin-left:0.35rem">Pro</span></h2>
+        <details class="section settings-details" data-settings-section="emails"${
+        hasCachedEvents ? " open" : ""
+      }>
+          <summary class="settings-summary"><h2>Team alert emails <span class="plan-badge pro" style="margin-left:0.35rem">Pro</span></h2></summary>
           <div class="row">
             <input id="alert-emails-input" placeholder="alice@company.com, oncall@company.com" autocomplete="off" />
             <button class="btn-app" id="save-alert-emails" type="button">Save</button>
           </div>
           <p class="muted" id="alert-emails-msg">Additional recipients emailed alongside ${escapeHtml(currentUser.email)}.</p>
           <div id="emails-pro-gate"></div>
-        </div>
+        </details>
 
-        <div class="section">
-          <h2>GitHub <span id="github-status" style="font-weight:400;font-size:0.8rem;color:#555"></span></h2>
+        <details class="section settings-details" data-settings-section="github"${
+        hasCachedEvents ? " open" : ""
+      }>
+          <summary class="settings-summary"><h2>GitHub <span id="github-status" style="font-weight:400;font-size:0.8rem;color:#555"></span></h2></summary>
           <div class="row">
             <input id="github-token-input" type="password" placeholder="GitHub token (github_pat_...)" autocomplete="off" />
           </div>
@@ -1208,9 +1321,9 @@
           </div>
           <p class="muted" id="github-msg"></p>
           <div id="github-pro-gate"></div>
-        </div>
+        </details>
 
-        <div class="section" id="charts-section">
+        <div class="section" id="charts-section" style="margin-top:2rem">
           <h2>Activity <span style="font-weight:400;font-size:0.8rem;color:#555">events per hour, last 7 days</span></h2>
           <div id="charts"><p class="muted">Loading...</p></div>
         </div>
@@ -1230,6 +1343,30 @@
         copyToClipboard(project.token, copyTokenBtn, () => {
           window.posthog?.capture("token_copied", { projectId: project.id });
         });
+      });
+
+      const sendTestEventBtn = document.getElementById("send-test-event");
+      sendTestEventBtn.addEventListener("click", async () => {
+        const msg = document.getElementById("test-event-msg");
+        sendTestEventBtn.disabled = true;
+        if (msg) msg.textContent = "Sending test event...";
+        awaitingFirstEvent = true;
+        try {
+          await apiCall("sendEvent", {
+            token: project.token,
+            userId: "quickstart-test",
+            eventName: "quickstart_test",
+          });
+          window.posthog?.capture("quickstart_test_event_sent", {
+            projectId: project.id,
+          });
+          if (msg) msg.textContent = "Test event sent! Refreshing activity...";
+          await loadCharts(true);
+        } catch (e) {
+          if (msg) msg.textContent = e.message || "Failed to send test event";
+        } finally {
+          if (sendTestEventBtn.isConnected) sendTestEventBtn.disabled = false;
+        }
       });
 
       const copyQuickstartBtn = document.getElementById("copy-quickstart");
@@ -1262,6 +1399,7 @@
       document.getElementById("back").addEventListener(
         "click",
         () => {
+          stopEventPolling();
           selectedProjectId = null;
           renderProjectList();
         },
@@ -1273,6 +1411,8 @@
           if (!confirm("Delete " + project.name + "?")) return;
           try {
             await db.transact([db.tx.projects[project.id].delete()]);
+            stopEventPolling();
+            delete eventCountsCache[project.token];
             if (window.posthog) {
               window.posthog.capture("project_deleted", {
                 projectId: project.id,
@@ -1354,17 +1494,22 @@
         },
       );
 
-      const loadCharts = async () => {
+      const loadCharts = async (forceFresh = false) => {
+        pollInFlight = true;
         const cached = eventCountsCache[project.token];
-        const result = cached
+        const result = (!forceFresh && hasEvents(cached))
           ? { events: cached }
           : await apiCall("getEventCounts", { token: project.token })
             .catch(() => ({ events: {} }));
+        pollInFlight = false;
         const events = result.events ?? {};
-        eventCountsCache[project.token] = events;
+        setCachedEvents(project.token, events);
 
         const lastEventEl = document.getElementById("last-event");
-        if (!lastEventEl || selectedProjectId !== project.id) return;
+        if (!lastEventEl || selectedProjectId !== project.id) {
+          stopEventPolling();
+          return;
+        }
 
         const last = lastBucket(events);
         lastEventEl.textContent = last
@@ -1379,9 +1524,35 @@
         }
         const chartsEl = document.getElementById("charts");
         if (names.length === 0) {
+          awaitingFirstEvent = true;
           chartsEl.innerHTML =
             "<p class='muted'>No events recorded yet. Send events using the SDK to see activity here.</p>";
+          if (!eventPollTimer) {
+            eventPollTimer = setInterval(() => {
+              if (!pollInFlight && selectedProjectId === project.id) {
+                loadCharts(true);
+              }
+            }, 3000);
+          }
           return;
+        }
+
+        stopEventPolling();
+        if (!settingsExpanded) {
+          settingsExpanded = true;
+          document.querySelectorAll("details[data-settings-section]").forEach(
+            (el) => {
+              el.open = true;
+            },
+          );
+        }
+        if (awaitingFirstEvent) {
+          awaitingFirstEvent = false;
+          const bannerEl = document.getElementById("first-event-banner");
+          if (bannerEl) {
+            bannerEl.textContent = "First event received! Your chart is live.";
+            bannerEl.style.display = "block";
+          }
         }
 
         chartsEl.innerHTML = names.map((name) => {
@@ -1773,6 +1944,7 @@
         }
       } else {
         stopProjectsSubscription();
+        stopEventPolling();
         if (window.posthog) {
           window.posthog.reset();
         }

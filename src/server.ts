@@ -447,7 +447,9 @@ ${
   guides
     .map(
       (guide) =>
-        `- [${guide.shortTitle}](${guideUrl(guide.slug)}): ${guide.description}`,
+        `- [${guide.shortTitle}](${
+          guideUrl(guide.slug)
+        }): ${guide.description}`,
     )
     .join("\n")
 }
@@ -466,7 +468,9 @@ const textResponse = (body: string, contentType: string, status = 200) =>
 
 const handleGet = async (req: Request, url: URL) => {
   if (url.pathname === "/og.png") return await ogImageResponse();
-  if (url.pathname === "/icon.png") return await iconImageResponse();
+  if (url.pathname === "/icon.png" || url.pathname === "/favicon.ico") {
+    return await iconImageResponse();
+  }
   if (url.pathname === "/robots.txt") {
     return textResponse(robotsTxt, "text/plain");
   }

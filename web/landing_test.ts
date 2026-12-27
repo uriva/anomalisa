@@ -323,3 +323,47 @@ Deno.test("web/index.html self-hosting snippet replaces misleading env vars with
   assertStringIncludes(html, "cp .env.example .env");
   assertStringIncludes(html, 'href="/docs#self-hosting"');
 });
+
+Deno.test("web/index.html links to /guides in top nav, quickstart, and footer", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  const navMatch = html.match(/<nav class="nav-links">([\s\S]*?)<\/nav>/);
+  const quickstartMatch = html.match(
+    /<!-- Three lines to get started -->([\s\S]*?)<!-- Interactive Anomaly Playground -->/,
+  );
+  const footerMatch = html.match(/<footer class="footer">([\s\S]*?)<\/footer>/);
+  assert(navMatch, "Expected top nav in web/index.html");
+  assert(quickstartMatch, "Expected quickstart section in web/index.html");
+  assert(footerMatch, "Expected footer in web/index.html");
+  assertStringIncludes(navMatch[1], 'href="/guides"');
+  assertStringIncludes(quickstartMatch[1], 'href="/guides"');
+  assertStringIncludes(footerMatch[1], 'href="/guides"');
+});
+
+Deno.test("web/index.html uses HTTP API naming instead of stale JSON-RPC label", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  assertEquals(html.toLowerCase().includes("json-rpc"), false);
+  assertEquals(html.toLowerCase().includes("jsonrpc"), false);
+  assertStringIncludes(html, "# Raw HTTP API endpoint");
+});
+
+Deno.test("web/index.html playground ends with /app and /guides/conversion-drop-alerts CTAs", async () => {
+  const html = await Deno.readTextFile(
+    new URL("./index.html", import.meta.url),
+  );
+  const playgroundMatch = html.match(
+    /<section class="section" id="playground">([\s\S]*?)<\/section>/,
+  );
+  assert(playgroundMatch, "Expected #playground section in web/index.html");
+  const normalized = playgroundMatch[1].replace(/\s+/g, " ");
+  assertStringIncludes(normalized, 'href="/app"');
+  assertStringIncludes(normalized, "Try this on your own events");
+  assertStringIncludes(normalized, 'href="/guides/conversion-drop-alerts"');
+  assertStringIncludes(
+    normalized,
+    "Read how conversion-drop detection avoids repeat-user false alarms",
+  );
+});

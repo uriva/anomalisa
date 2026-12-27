@@ -1002,6 +1002,30 @@
       color: var(--text-muted);
     }
 
+    .pg-cta {
+      margin-top: 1rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.85rem;
+      flex-wrap: wrap;
+    }
+
+    .pg-cta-link {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      text-decoration: underline;
+      text-decoration-color: var(--border-hover);
+      text-underline-offset: 3px;
+    }
+
+    .pg-cta-link:hover {
+      color: #fff;
+      text-decoration-color: var(--text-secondary);
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .pg-svg rect,
       .pg-svg circle,
@@ -1449,6 +1473,7 @@
         <nav class="nav-links">
           <a href="#pricing" class="nav-link">Pricing</a>
           <a href="/docs" class="nav-link">Docs</a>
+          <a href="/guides" class="nav-link">Guides</a>
           <a
             href="https://github.com/uriva/anomalisa"
             class="nav-link"
@@ -1617,7 +1642,7 @@
 });</pre>
 
           <pre class="code-block" tabindex="0" id="snippet-curl"
-            style="display:none"><span class="comment"># Raw JSON-RPC API endpoint</span>
+            style="display:none"><span class="comment"># Raw HTTP API endpoint</span>
 curl -X POST https://anomalisa.uriv.me \
   -H <span class="str">"Content-Type: application/json"</span> \
   -d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-token","eventName":"purchase","userId":"user-123"}}'</span></pre>
@@ -1650,6 +1675,14 @@ curl -X POST https://anomalisa.uriv.me \
   userId: <span class="str">"user-123"</span>,
 });</pre>
         </div>
+
+        <p
+          class="prose"
+          style="margin-top: 1rem; margin-bottom: 0; font-size: 0.85rem;"
+        >
+          Looking for a framework recipe? Browse our
+          <a href="/guides">TypeScript integration guides</a>.
+        </p>
       </section>
 
       <!-- Interactive Anomaly Playground -->
@@ -1784,6 +1817,19 @@ curl -X POST https://anomalisa.uriv.me \
               Synthetic fixture data. Runs client-side with Welford's online
               algorithm (decay 0.98); nothing is sent to a server.
             </p>
+
+            <div class="pg-cta">
+              <a href="/app" class="btn btn-primary">
+                <span>Try this on your own events</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2">
+                  <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+              </a>
+              <a href="/guides/conversion-drop-alerts" class="pg-cta-link">
+                Read how conversion-drop detection avoids repeat-user false alarms
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -2363,6 +2409,7 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
         </div>
         <div class="footer-links">
           <a href="/docs">Docs</a>
+          <a href="/guides">Guides</a>
           <a href="/app">App</a>
           <a
             href="https://github.com/uriva/anomalisa"

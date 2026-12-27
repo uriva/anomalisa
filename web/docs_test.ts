@@ -74,3 +74,28 @@ Deno.test("web/docs.html links to all framework and use-case guides", async () =
     "/guides/conversion-drop-alerts",
   ].forEach((href) => assertStringIncludes(html, `href="${href}"`));
 });
+
+Deno.test("web/docs.html includes a semantic h1, sequential headings, and top nav links", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  const levels = Array.from(
+    html.matchAll(/<h([1-6])\b/g),
+    (m) => Number(m[1]),
+  );
+  assert(levels.length > 1, "Expected headings in web/docs.html");
+  assertEquals(
+    levels[0],
+    1,
+    "Expected first heading in web/docs.html to be h1",
+  );
+  levels.slice(1).forEach((level, index) => {
+    const prev = levels[index];
+    assert(
+      level <= prev + 1,
+      `Heading level skipped from h${prev} to h${level}`,
+    );
+  });
+  const navMatch = html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/);
+  assert(navMatch, "Expected top <nav> in web/docs.html");
+  assertStringIncludes(navMatch[1], 'href="/guides"');
+  assertStringIncludes(navMatch[1], 'href="/app"');
+});

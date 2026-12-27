@@ -181,3 +181,138 @@ Deno.test("GET /config reflects InstantDB env vars with optional custom URIs", (
       "wss://api.instantdb.uriv.me/runtime/session",
     );
   }));
+
+const guideSlugs = [
+  "cloudflare-workers",
+  "nextjs",
+  "hono",
+  "conversion-drop-alerts",
+];
+
+const assertSequentialHeadings = (html: string, path: string) => {
+  const levels = Array.from(html.matchAll(/<h([1-6])\b/g), (m) => Number(m[1]));
+  assertEquals(levels[0], 1, `Expected h1 first on ${path}`);
+  levels.slice(1).forEach((level, index) => {
+    const prev = levels[index];
+    assertEquals(
+      level <= prev + 1,
+      true,
+      `Heading level skipped from h${prev} to h${level} on ${path}`,
+    );
+  });
+};
+
+Deno.test("GET and HEAD /guides render the guide index", async () => {
+  const res = await get("/guides");
+  assertEquals(res.status, 200);
+  assertStringIncludes(res.headers.get("content-type") ?? "", "text/html");
+  const html = await res.text();
+  assertEquals(html.match(/[—–]/g), null);
+  assertStringIncludes(
+    html,
+    '<link rel="canonical" href="https://anomalisa.uriv.me/guides"',
+  );
+  assertStringIncludes(html, '<meta name="description"');
+  assertStringIncludes(html, 'property="og:title"');
+  assertStringIncludes(html, 'property="og:description"');
+  assertStringIncludes(html, 'property="og:url" content="https://anomalisa.uriv.me/guides"');
+  assertStringIncludes(html, 'href="/"');
+  assertStringIncludes(html, 'href="/docs"');
+  assertStringIncludes(html, 'href="/app"');
+  guideSlugs.forEach((slug) =>
+    assertStringIncludes(html, `href="/guides/${slug}"`)
+  );
+  assertSequentialHeadings(html, "/guides");
+
+  const headRes = await head("/guides");
+  assertEquals(headRes.status, 200);
+  assertStringIncludes(headRes.headers.get("content-type") ?? "", "text/html");
+  assertEquals(await headRes.text(), "");
+});
+
+Deno.test("GET and HEAD /guides/:slug serve complete SEO-ready TechArticle guides", async () => {
+  await Promise.all(
+    guideSlugs.map(async (slug) => {
+      const path = `/guides/${slug}`;
+      const url = `https://anomalisa.uriv.me${path}`;
+      const res = await get(path);
+      assertEquals(res.status, 200);
+      assertStringIncludes(res.headers.get("content-type") ?? "", "text/html");
+      const html = await res.text();
+
+      assertEquals(html.match(/[—–]/g), null, `Found dash in ${path}`);
+      assertStringIncludes(html, "<title>");
+      assertStringIncludes(html, '<meta name="description"');
+      assertStringIncludes(html, `<link rel="canonical" href="${url}"`);
+      assertStringIncludes(html, 'property="og:type" content="article"');
+      assertStringIncludes(html, 'property="og:title"');
+      assertStringIncludes(html, 'property="og:description"');
+      assertStringIncludes(html, `property="og:url" content="${url}"`);
+
+      const ldMatch = html.match(
+        /<script type="application\/ld\+json">([\s\S]*?)<\/script>/,
+      );
+      assertEquals(Boolean(ldMatch), true, `Missing JSON-LD on ${path}`);
+      const ld = JSON.parse(ldMatch?.[1] ?? "{}");
+      assertEquals(ld["@context"], "https://schema.org");
+      assertEquals(ld["@type"], "TechArticle");
+      assertEquals(ld.url, url);
+      assertEquals(typeof ld.headline === "string" && ld.headline.length > 0, true);
+      assertEquals(
+        typeof ld.description === "string" && ld.description.length > 0,
+        true,
+      );
+
+      assertSequentialHeadings(html, path);
+
+      const preTags = Array.from(html.matchAll(/<pre\b[^>]*>/g), (m) => m[0]);
+      assertEquals(preTags.length > 0, true, `Expected <pre> code blocks on ${path}`);
+      preTags.forEach((tag) => assertStringIncludes(tag, 'tabindex="0"'));
+
+      assertStringIncludes(html, 'href="/"');
+      assertStringIncludes(html, 'href="/docs"');
+      assertStringIncludes(html, 'href="/app"');
+      assertStringIncludes(html, 'href="/guides"');
+      guideSlugs
+        .filter((other) => other !== slug)
+        .forEach((other) =>
+          assertStringIncludes(html, `href="/guides/${other}"`)
+        );
+
+      const headRes = await head(path);
+      assertEquals(headRes.status, 200);
+      assertStringIncludes(headRes.headers.get("content-type") ?? "", "text/html");
+      assertEquals(await headRes.text(), "");
+    }),
+  );
+});
+
+Deno.test("GET and HEAD unknown guide slugs return 404 and trailing slash resolves", async () => {
+  const res = await get("/guides/does-not-exist");
+  assertEquals(res.status, 404);
+  assertStringIncludes(await res.text(), "404");
+
+  const headRes = await head("/guides/does-not-exist");
+  assertEquals(headRes.status, 404);
+  assertEquals(await headRes.text(), "");
+
+  const trailing = await get("/guides/cloudflare-workers/");
+  assertEquals(trailing.status, 200);
+  await trailing.body?.cancel();
+});
+
+Deno.test("sitemap.xml and llms.txt include /guides and all guide URLs", async () => {
+  const [sitemapRes, llmsRes] = await Promise.all([
+    get("/sitemap.xml"),
+    get("/llms.txt"),
+  ]);
+  const sitemap = await sitemapRes.text();
+  const llms = await llmsRes.text();
+  assertStringIncludes(sitemap, "<loc>https://anomalisa.uriv.me/guides</loc>");
+  assertStringIncludes(llms, "https://anomalisa.uriv.me/guides");
+  guideSlugs.forEach((slug) => {
+    const url = `https://anomalisa.uriv.me/guides/${slug}`;
+    assertStringIncludes(sitemap, `<loc>${url}</loc>`);
+    assertStringIncludes(llms, url);
+  });
+});

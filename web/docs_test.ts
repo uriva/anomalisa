@@ -32,7 +32,6 @@ Deno.test("web/docs.html curl example sends a valid typed-api sendEvent payload"
   assert(parsed.payload.token.length > 0);
   assert(parsed.payload.eventName.length > 0);
 });
-
 Deno.test("web/docs.html documents SDK additions, webhooks, frameworks, and self-hosting anchor", async () => {
   const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
   assertStringIncludes(html, "conversionDrop");
@@ -62,4 +61,16 @@ Deno.test("README.md mentions conversionDrop and does not point to missing webho
   );
   assertStringIncludes(readme, "conversionDrop");
   assertFalse(readme.toLowerCase().includes("missing webhook"));
+});
+
+Deno.test("web/docs.html links to all framework and use-case guides", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  assertStringIncludes(html, "Framework &amp; use-case guides");
+  [
+    "/guides",
+    "/guides/cloudflare-workers",
+    "/guides/nextjs",
+    "/guides/hono",
+    "/guides/conversion-drop-alerts",
+  ].forEach((href) => assertStringIncludes(html, `href="${href}"`));
 });

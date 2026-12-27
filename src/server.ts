@@ -58,6 +58,13 @@ import {
 } from "./investigate.ts";
 import { iconImageResponse, ogImageResponse } from "./og.ts";
 import { centerPageStyles, renderPage } from "./page.ts";
+import {
+  guides,
+  guideUrl,
+  renderGuideIndex,
+  renderGuidePage,
+  siteOrigin,
+} from "./guides.ts";
 
 const resolveProject = async (token: string) => {
   const project = await lookupProjectByToken(token);
@@ -357,11 +364,19 @@ const robotsTxt = [
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://anomalisa.uriv.me/</loc>
+    <loc>${siteOrigin}/</loc>
   </url>
   <url>
-    <loc>https://anomalisa.uriv.me/docs</loc>
+    <loc>${siteOrigin}/docs</loc>
   </url>
+  <url>
+    <loc>${siteOrigin}/guides</loc>
+  </url>
+${
+  guides
+    .map((guide) => `  <url>\n    <loc>${guideUrl(guide.slug)}</loc>\n  </url>`)
+    .join("\n")
+}
 </urlset>`;
 
 const llmsTxt = `# Anomalisa
@@ -427,6 +442,15 @@ Anomalisa counts events in hourly UTC buckets (\`YYYY-MM-DDTHH\`) and maintains 
 
 - [Homepage](https://anomalisa.uriv.me/): Product overview, quickstart, detection modes, pricing, and FAQ
 - [Documentation](https://anomalisa.uriv.me/docs): Full SDK reference, HTTP API, detection math, and self-hosting guide
+- [Guides](https://anomalisa.uriv.me/guides): TypeScript integration guides and detection deep dives
+${
+  guides
+    .map(
+      (guide) =>
+        `- [${guide.shortTitle}](${guideUrl(guide.slug)}): ${guide.description}`,
+    )
+    .join("\n")
+}
 - [Dashboard](https://anomalisa.uriv.me/app): Manage projects, tokens, alerts, webhooks, and billing
 - [GitHub](https://github.com/uriva/anomalisa): Open-source repository (MIT License)
 - [npm Package](https://www.npmjs.com/package/anomalisa): Zero-dependency ESM client SDK
@@ -484,7 +508,15 @@ const handleGet = async (req: Request, url: URL) => {
       await handleInvestigate(url, lookupProjectName),
     );
   }
-  const html = (await getHtmlByPath()).get(normalizePathname(url.pathname));
+  const normalizedPath = normalizePathname(url.pathname);
+  if (normalizedPath === "/guides") return htmlResponse(renderGuideIndex());
+  if (normalizedPath.startsWith("/guides/")) {
+    const guideHtml = renderGuidePage(normalizedPath.slice("/guides/".length));
+    return guideHtml
+      ? htmlResponse(guideHtml)
+      : htmlResponse(notFoundHtml, 404);
+  }
+  const html = (await getHtmlByPath()).get(normalizedPath);
   return html ? htmlResponse(html) : htmlResponse(notFoundHtml, 404);
 };
 

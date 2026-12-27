@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>anomalisa</title>
+    <link rel="canonical" href="https://anomalisa.uriv.me/app" />
     <script>
     !function (t, e) {
       var o, n, p, r;
@@ -561,6 +562,20 @@
       color: #bbb;
       font-weight: 500;
     }
+    .quickstart-callout {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      background: rgba(126, 184, 255, 0.08);
+      border: 1px solid rgba(126, 184, 255, 0.28);
+      color: #cfe4ff;
+      border-radius: 6px;
+      padding: 0.6rem 0.85rem;
+      font-size: 0.84rem;
+      margin-bottom: 1rem;
+    }
     </style>
   </head>
   <body>
@@ -860,7 +875,14 @@
       }
     };
     let billingStatus = null;
+    let billingStatusPromise = null;
     let billingBanner = null;
+    const isProBillingStatus = (status) =>
+      Boolean(status && (status.plan === "pro" || status.grandfathered));
+    const existingProMessage = (status) =>
+      status?.grandfathered
+        ? "Your account already has Founder Pro access."
+        : "Your account is already on Anomalisa Pro.";
     const urlParams = new URLSearchParams(window.location.search);
     let pendingUpgrade = urlParams.get("upgrade") === "pro";
     let pendingSessionId = urlParams.get("billing") === "success"
@@ -882,24 +904,42 @@
     });
 
     const loadBillingStatus = async () => {
-      if (!currentUser?.refresh_token) return null;
-      try {
-        const res = await fetch("/api/billing/status", {
-          headers: authHeaders(),
-        });
-        if (!res.ok) return null;
-        billingStatus = await res.json();
-        return billingStatus;
-      } catch (e) {
-        captureClientError(e, { action: "load_billing_status" });
-        return null;
-      }
+      const token = currentUser?.refresh_token;
+      if (!token) return null;
+      if (billingStatusPromise) return billingStatusPromise;
+      billingStatusPromise = (async () => {
+        try {
+          const res = await fetch("/api/billing/status", {
+            headers: authHeaders(),
+          });
+          if (!res.ok) return null;
+          const data = await res.json();
+          if (currentUser?.refresh_token === token) {
+            billingStatus = data;
+          }
+          return data;
+        } catch (e) {
+          captureClientError(e, { action: "load_billing_status" });
+          return null;
+        } finally {
+          billingStatusPromise = null;
+        }
+      })();
+      return billingStatusPromise;
     };
 
     const startProCheckout = async (btn) => {
       if (!currentUser?.refresh_token) {
         pendingUpgrade = true;
         showAuthModal();
+        return;
+      }
+      if (isProBillingStatus(billingStatus)) {
+        billingBanner = {
+          kind: "success",
+          text: existingProMessage(billingStatus),
+        };
+        renderBillingCard();
         return;
       }
       const prevText = btn ? btn.textContent : "";
@@ -1107,6 +1147,7 @@
           if (window.posthog) window.posthog.reset();
           authenticatedCaptured = false;
           billingStatus = null;
+          billingStatusPromise = null;
           db.auth.signOut();
         },
       );
@@ -1224,12 +1265,52 @@
       let awaitingFirstEvent = false;
       let settingsExpanded = hasCachedEvents;
       let pollInFlight = false;
+      let latestEventNames = hasCachedEvents ? Object.keys(cachedEvents) : [];
+      let quickstartManualOverride = null;
+
+      const isTestEventOnly = (names) =>
+        names.length === 1 && names[0] === "quickstart_test";
+      const isQuickstartVisible = (names) =>
+        quickstartManualOverride === null
+          ? names.length === 0
+          : quickstartManualOverride;
+      const syncQuickstartUi = (names) => {
+        const visible = isQuickstartVisible(names);
+        const quickstartEl = document.getElementById("quickstart-section");
+        if (quickstartEl) {
+          quickstartEl.style.display = visible ? "" : "none";
+        }
+        const toggleBtn = document.getElementById("toggle-quickstart");
+        if (toggleBtn) {
+          toggleBtn.textContent = visible ? "Hide setup" : "Setup snippet";
+          toggleBtn.setAttribute("aria-expanded", String(visible));
+        }
+        const subtitleEl = document.getElementById("quickstart-subtitle");
+        if (subtitleEl) {
+          subtitleEl.textContent = names.length === 0
+            ? "Send your first event to start building a baseline:"
+            : "Use these pre-filled snippets to send events from your app:";
+        }
+        const listeningEl = document.getElementById("listening-indicator");
+        if (listeningEl) {
+          listeningEl.style.display = names.length === 0 ? "" : "none";
+        }
+        const calloutEl = document.getElementById("test-only-callout");
+        if (calloutEl) {
+          calloutEl.style.display = isTestEventOnly(names) && !visible
+            ? "flex"
+            : "none";
+        }
+      };
 
       render(`
       <div class="app-container">
-        <div class="header">
+        <div class="header" style="flex-wrap:wrap;gap:0.5rem">
           <button class="btn-back" id="back">\u2190 Projects</button>
-          <div style="display:flex;gap:0.5rem;align-items:center">
+          <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+            <button class="btn-secondary" id="toggle-quickstart" type="button" aria-controls="quickstart-section" aria-expanded="${
+        hasCachedEvents ? "false" : "true"
+      }">${hasCachedEvents ? "Setup snippet" : "Hide setup"}</button>
             <button class="btn-secondary" id="send-test-anomaly">Send Test Anomaly</button>
             <button class="btn-danger" id="delete-project">Delete</button>
           </div>
@@ -1244,6 +1325,10 @@
         <p class="muted" id="last-event" style="margin-bottom:0.5rem">...</p>
         <p class="muted" id="test-anomaly-msg" style="margin-bottom:1.5rem"></p>
         <div class="banner" id="first-event-banner" style="display:none"></div>
+        <div class="quickstart-callout" id="test-only-callout" style="display:none">
+          <span>Only your test event has been recorded so far. Ready to wire up your app?</span>
+          <button class="btn-app" id="open-setup-from-callout" type="button" style="padding:0.35rem 0.75rem;font-size:0.8rem">Open setup snippet</button>
+        </div>
 
         <div class="quickstart-card" id="quickstart-section"${
         hasCachedEvents ? ' style="display:none"' : ""
@@ -1255,7 +1340,7 @@
               <button class="btn-copy" id="copy-quickstart" type="button">Copy</button>
             </div>
           </div>
-          <p class="muted">Send your first event to start building a baseline:</p>
+          <p class="muted" id="quickstart-subtitle">Send your first event to start building a baseline:</p>
           <div class="listening-status" id="listening-indicator">
             <span class="pulse-dot"></span>
             <span>Listening for your first event...</span>
@@ -1337,6 +1422,31 @@
 
       const quickstartCodeEl = document.getElementById("quickstart-code");
       quickstartCodeEl.textContent = quickstartSnippets[activeQuickstartTab];
+      syncQuickstartUi(latestEventNames);
+
+      document.getElementById("toggle-quickstart").addEventListener(
+        "click",
+        () => {
+          quickstartManualOverride = !isQuickstartVisible(latestEventNames);
+          syncQuickstartUi(latestEventNames);
+          window.posthog?.capture("quickstart_toggled", {
+            projectId: project.id,
+            open: quickstartManualOverride,
+          });
+        },
+      );
+
+      document.getElementById("open-setup-from-callout").addEventListener(
+        "click",
+        () => {
+          quickstartManualOverride = true;
+          syncQuickstartUi(latestEventNames);
+          window.posthog?.capture("quickstart_reopened", {
+            projectId: project.id,
+            source: "test_only_callout",
+          });
+        },
+      );
 
       const copyTokenBtn = document.getElementById("copy-token");
       copyTokenBtn.addEventListener("click", () => {
@@ -1351,6 +1461,7 @@
         sendTestEventBtn.disabled = true;
         if (msg) msg.textContent = "Sending test event...";
         awaitingFirstEvent = true;
+        if (latestEventNames.length === 0) quickstartManualOverride = null;
         try {
           await apiCall("sendEvent", {
             token: project.token,
@@ -1518,10 +1629,8 @@
           : "No events yet";
 
         const names = Object.keys(events);
-        const quickstartEl = document.getElementById("quickstart-section");
-        if (quickstartEl) {
-          quickstartEl.style.display = names.length === 0 ? "" : "none";
-        }
+        latestEventNames = names;
+        syncQuickstartUi(names);
         const chartsEl = document.getElementById("charts");
         if (names.length === 0) {
           awaitingFirstEvent = true;
@@ -1940,7 +2049,20 @@
         if (pendingUpgrade) {
           pendingUpgrade = false;
           window.history.replaceState({}, "", "/app");
-          startProCheckout(document.getElementById("upgrade-pro"));
+          const status = isProBillingStatus(billingStatus)
+            ? billingStatus
+            : await loadBillingStatus();
+          if (currentUser?.id !== auth.user.id) return;
+          if (isProBillingStatus(status)) {
+            billingBanner = {
+              kind: "success",
+              text: existingProMessage(status),
+            };
+            renderBillingCard();
+          } else {
+            renderBillingCard();
+            startProCheckout(document.getElementById("upgrade-pro"));
+          }
         }
       } else {
         stopProjectsSubscription();
@@ -1950,6 +2072,7 @@
         }
         authenticatedCaptured = false;
         billingStatus = null;
+        billingStatusPromise = null;
         selectedProjectId = null;
         renderLogin();
       }

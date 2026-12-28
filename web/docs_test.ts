@@ -125,3 +125,96 @@ Deno.test("web/docs.html renders semantic pre code blocks with accessible Copy b
   assertStringIncludes(html, "aria-label");
   assertStringIncludes(html, 'btn.type = "button"');
 });
+
+Deno.test("web/docs.html renders top CTA bar linking to /app, /#playground, and /guides", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  const ctaMatch = html.match(
+    /<div class="docs-cta-bar"[^>]*>([\s\S]*?)<\/div>/,
+  );
+  assert(ctaMatch, "Expected .docs-cta-bar near top of web/docs.html");
+  const installIdx = html.indexOf("<h2>Install</h2>");
+  assert(
+    ctaMatch.index !== undefined && ctaMatch.index < installIdx,
+    "Expected .docs-cta-bar to appear before <h2>Install</h2>",
+  );
+  assertStringIncludes(ctaMatch[1], 'href="/app"');
+  assertStringIncludes(ctaMatch[1], "Get a free project token");
+  assertStringIncludes(ctaMatch[1], 'href="/#playground"');
+  assertStringIncludes(ctaMatch[1], "Try live simulator");
+  assertStringIncludes(ctaMatch[1], 'href="/guides"');
+  assertStringIncludes(ctaMatch[1], "Integration guides");
+});
+
+Deno.test("web/docs.html wraps every .field-table in an overflow-x: auto container", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  const tableWrapRule = html.match(/\.table-wrap\s*\{[^}]*\}/);
+  assert(tableWrapRule, "Expected .table-wrap CSS rule in web/docs.html");
+  assertStringIncludes(tableWrapRule[0], "overflow-x: auto");
+
+  const totalTables = Array.from(
+    html.matchAll(/<table class="field-table">/g),
+  ).length;
+  const wrappedTables = Array.from(
+    html.matchAll(/<div class="table-wrap">\s*<table class="field-table">/g),
+  ).length;
+  assert(
+    totalTables >= 5,
+    `Expected at least 5 field tables, found ${totalTables}`,
+  );
+  assertEquals(
+    wrappedTables,
+    totalTables,
+    "Expected every .field-table to be wrapped in .table-wrap",
+  );
+});
+
+Deno.test("README.md includes top product links, curl quickstart, getEventCounts, and Stripe env vars", async () => {
+  const readme = await Deno.readTextFile(
+    new URL("../README.md", import.meta.url),
+  );
+  const howItWorksIdx = readme.indexOf("## how it works");
+  assert(howItWorksIdx > 0, "Expected ## how it works section in README.md");
+  const intro = readme.slice(0, howItWorksIdx);
+  [
+    "https://anomalisa.uriv.me/app",
+    "https://anomalisa.uriv.me/#playground",
+    "https://anomalisa.uriv.me/guides",
+  ].forEach((url) => assertStringIncludes(intro, url));
+
+  const readmeCurlMatch = readme.match(
+    /curl -X POST https:\/\/anomalisa\.uriv\.me[\s\S]*?-d '([^']+)'/,
+  );
+  assert(
+    readmeCurlMatch,
+    "Expected copyable curl quickstart snippet in README.md",
+  );
+  const parsed = sendEventRequestSchema.parse(JSON.parse(readmeCurlMatch[1]));
+  assertEquals(parsed.endpoint, "sendEvent");
+
+  assertStringIncludes(readme, "getEventCounts");
+  assertStringIncludes(readme, "STRIPE_SECRET_KEY");
+  assertStringIncludes(readme, "STRIPE_WEBHOOK_SECRET");
+  assertStringIncludes(readme, "STRIPE_PRO_PRICE_ID");
+});
+
+Deno.test("scripts/buildNpm.ts and deno.json configure v0.2.1 discoverability keywords", async () => {
+  const [buildNpm, denoJsonRaw] = await Promise.all([
+    Deno.readTextFile(new URL("../scripts/buildNpm.ts", import.meta.url)),
+    Deno.readTextFile(new URL("../deno.json", import.meta.url)),
+  ]);
+  const denoJson = JSON.parse(denoJsonRaw);
+  assertEquals(denoJson.version, "0.2.1");
+  [
+    "typescript",
+    "cloudflare-workers",
+    "nextjs",
+    "hono",
+    "nodejs",
+    "bun",
+    "deno",
+    "webhooks",
+    "conversion-rate",
+    "zero-config",
+    "poisson",
+  ].forEach((kw) => assertStringIncludes(buildNpm, `"${kw}"`));
+});

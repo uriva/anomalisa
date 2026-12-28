@@ -168,7 +168,53 @@
       margin-bottom: 0.65rem;
     }
     .intro {
+      margin-bottom: 1.25rem;
+    }
+    .docs-cta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+      background: #111;
+      border: 1px solid #1f1f24;
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
       margin-bottom: 2rem;
+    }
+    .docs-cta-primary,
+    .docs-cta-secondary {
+      display: inline-block;
+      padding: 0.45rem 0.9rem;
+      border-radius: 5px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      text-decoration: none;
+    }
+    .docs-cta-primary {
+      background: #fff;
+      color: #0a0a0a;
+    }
+    .docs-cta-primary:hover {
+      background: #e4e4e7;
+      text-decoration: none;
+    }
+    .docs-cta-secondary {
+      background: #1a1a1f;
+      color: #e4e4e7;
+      border: 1px solid #2c2c34;
+    }
+    .docs-cta-secondary:hover {
+      background: #24242b;
+      color: #fff;
+      text-decoration: none;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin-bottom: 1.5rem;
+    }
+    .table-wrap .field-table {
+      margin-bottom: 0;
     }
     h2 {
       font-size: 1.1rem;
@@ -327,6 +373,12 @@
           baselines alert you when something breaks.
         </p>
 
+        <div class="docs-cta-bar">
+          <a class="docs-cta-primary" href="/app">Get a free project token</a>
+          <a class="docs-cta-secondary" href="/#playground">Try live simulator</a>
+          <a class="docs-cta-secondary" href="/guides">Integration guides</a>
+        </div>
+
         <h2>Install</h2>
       <pre class="code-block" tabindex="0"><code>npm i anomalisa</code></pre>
       <p>Or with Deno:</p>
@@ -350,39 +402,41 @@
   userId: <span class="str">"user-123"</span>,
   eventName: <span class="str">"purchase"</span>,
 });</code></pre>
-      <table class="field-table">
-        <tr>
-          <th>Field</th>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-        <tr>
-          <td><code>token</code></td>
-          <td>string</td>
-          <td>Your project token from the <a href="/app">dashboard</a></td>
-        </tr>
-        <tr>
-          <td><code>userId</code></td>
-          <td>string?</td>
-          <td>
-            Optional user identifier. When provided, enables
-            <code>userSpike</code> and <code>conversionDrop</code> tracking
-          </td>
-        </tr>
-        <tr>
-          <td><code>eventName</code></td>
-          <td>string</td>
-          <td>Name of the event (e.g. "signup", "purchase")</td>
-        </tr>
-        <tr>
-          <td><code>baseUrl</code></td>
-          <td>string?</td>
-          <td>
-            Optional server URL for self-hosted instances (defaults to
-            <code>https://anomalisa.uriv.me</code>)
-          </td>
-        </tr>
-      </table>
+      <div class="table-wrap">
+        <table class="field-table">
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><code>token</code></td>
+            <td>string</td>
+            <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>userId</code></td>
+            <td>string?</td>
+            <td>
+              Optional user identifier. When provided, enables
+              <code>userSpike</code> and <code>conversionDrop</code> tracking
+            </td>
+          </tr>
+          <tr>
+            <td><code>eventName</code></td>
+            <td>string</td>
+            <td>Name of the event (e.g. "signup", "purchase")</td>
+          </tr>
+          <tr>
+            <td><code>baseUrl</code></td>
+            <td>string?</td>
+            <td>
+              Optional server URL for self-hosted instances (defaults to
+              <code>https://anomalisa.uriv.me</code>)
+            </td>
+          </tr>
+        </table>
+      </div>
       <p>
         Returns an empty object. HTTP 4xx errors fail immediately without
         retrying; 5xx and network errors retry with backoff. Anomaly detection
@@ -397,81 +451,85 @@
       <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { anomalies } = <span class="kw">await</span> <span class="fn">getAnomalies</span>({
   token: <span class="str">"your-project-token"</span>,
 });</code></pre>
-      <table class="field-table">
-        <tr>
-          <th>Field</th>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-        <tr>
-          <td><code>token</code></td>
-          <td>string</td>
-          <td>Your project token from the <a href="/app">dashboard</a></td>
-        </tr>
-        <tr>
-          <td><code>baseUrl</code></td>
-          <td>string?</td>
-          <td>
-            Optional server URL for self-hosted instances (defaults to
-            <code>https://anomalisa.uriv.me</code>)
-          </td>
-        </tr>
-      </table>
+      <div class="table-wrap">
+        <table class="field-table">
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><code>token</code></td>
+            <td>string</td>
+            <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>baseUrl</code></td>
+            <td>string?</td>
+            <td>
+              Optional server URL for self-hosted instances (defaults to
+              <code>https://anomalisa.uriv.me</code>)
+            </td>
+          </tr>
+        </table>
+      </div>
       <p>Each anomaly has:</p>
-      <table class="field-table">
-        <tr>
-          <th>Field</th>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-        <tr>
-          <td><code>eventName</code></td>
-          <td>string</td>
-          <td>The event that spiked</td>
-        </tr>
-        <tr>
-          <td><code>metric</code></td>
-          <td>
-            "totalCount" | "userSpike" | "percentageSpike" | "percentageDrop" |
-            "conversionDrop"
-          </td>
-          <td>Type of anomaly detected</td>
-        </tr>
-        <tr>
-          <td><code>userId</code></td>
-          <td>string?</td>
-          <td>Present when metric is "userSpike"</td>
-        </tr>
-        <tr>
-          <td><code>bucket</code></td>
-          <td>string</td>
-          <td>The hourly bucket (ISO timestamp)</td>
-        </tr>
-        <tr>
-          <td><code>expected</code></td>
-          <td>number</td>
-          <td>Running mean for this event</td>
-        </tr>
-        <tr>
-          <td><code>actual</code></td>
-          <td>number</td>
-          <td>Observed count in this bucket</td>
-        </tr>
-        <tr>
-          <td><code>zScore</code></td>
-          <td>number</td>
-          <td>
-            Standard deviations from mean (overdispersed totalCount, userSpike,
-            conversionDrop), -log10(p) (Poisson totalCount), or fractional
-            change (percentageSpike, percentageDrop)
-          </td>
-        </tr>
-        <tr>
-          <td><code>detectedAt</code></td>
-          <td>string</td>
-          <td>ISO timestamp of detection</td>
-        </tr>
-      </table>
+      <div class="table-wrap">
+        <table class="field-table">
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><code>eventName</code></td>
+            <td>string</td>
+            <td>The event that spiked</td>
+          </tr>
+          <tr>
+            <td><code>metric</code></td>
+            <td>
+              "totalCount" | "userSpike" | "percentageSpike" | "percentageDrop" |
+              "conversionDrop"
+            </td>
+            <td>Type of anomaly detected</td>
+          </tr>
+          <tr>
+            <td><code>userId</code></td>
+            <td>string?</td>
+            <td>Present when metric is "userSpike"</td>
+          </tr>
+          <tr>
+            <td><code>bucket</code></td>
+            <td>string</td>
+            <td>The hourly bucket (ISO timestamp)</td>
+          </tr>
+          <tr>
+            <td><code>expected</code></td>
+            <td>number</td>
+            <td>Running mean for this event</td>
+          </tr>
+          <tr>
+            <td><code>actual</code></td>
+            <td>number</td>
+            <td>Observed count in this bucket</td>
+          </tr>
+          <tr>
+            <td><code>zScore</code></td>
+            <td>number</td>
+            <td>
+              Standard deviations from mean (overdispersed totalCount, userSpike,
+              conversionDrop), -log10(p) (Poisson totalCount), or fractional
+              change (percentageSpike, percentageDrop)
+            </td>
+          </tr>
+          <tr>
+            <td><code>detectedAt</code></td>
+            <td>string</td>
+            <td>ISO timestamp of detection</td>
+          </tr>
+        </table>
+      </div>
 
       <h2>getEventCounts</h2>
       <p>
@@ -480,26 +538,28 @@
       <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { events } = <span class="kw">await</span> <span class="fn">getEventCounts</span>({
   token: <span class="str">"your-project-token"</span>,
 });</code></pre>
-      <table class="field-table">
-        <tr>
-          <th>Field</th>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-        <tr>
-          <td><code>token</code></td>
-          <td>string</td>
-          <td>Your project token from the <a href="/app">dashboard</a></td>
-        </tr>
-        <tr>
-          <td><code>baseUrl</code></td>
-          <td>string?</td>
-          <td>
-            Optional server URL for self-hosted instances (defaults to
-            <code>https://anomalisa.uriv.me</code>)
-          </td>
-        </tr>
-      </table>
+      <div class="table-wrap">
+        <table class="field-table">
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><code>token</code></td>
+            <td>string</td>
+            <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>baseUrl</code></td>
+            <td>string?</td>
+            <td>
+              Optional server URL for self-hosted instances (defaults to
+              <code>https://anomalisa.uriv.me</code>)
+            </td>
+          </tr>
+        </table>
+      </div>
       <p>
         Returns <code>{ events: Record&lt;string, { bucket: string; count: number }[]&gt; }</code>.
       </p>
@@ -513,31 +573,33 @@
         they never leak unhandled rejections into the host page.
       </p>
       <pre class="code-block" tabindex="0"><code><span class="fn">captureClientErrors</span>({ token: <span class="str">"your-project-token"</span> });</code></pre>
-      <table class="field-table">
-        <tr>
-          <th>Field</th>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-        <tr>
-          <td><code>token</code></td>
-          <td>string</td>
-          <td>Your project token from the <a href="/app">dashboard</a></td>
-        </tr>
-        <tr>
-          <td><code>userId</code></td>
-          <td>string?</td>
-          <td>Optional user identifier (omitted from payload when unset)</td>
-        </tr>
-        <tr>
-          <td><code>baseUrl</code></td>
-          <td>string?</td>
-          <td>
-            Optional server URL for self-hosted instances (defaults to
-            <code>https://anomalisa.uriv.me</code>)
-          </td>
-        </tr>
-      </table>
+      <div class="table-wrap">
+        <table class="field-table">
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><code>token</code></td>
+            <td>string</td>
+            <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>userId</code></td>
+            <td>string?</td>
+            <td>Optional user identifier (omitted from payload when unset)</td>
+          </tr>
+          <tr>
+            <td><code>baseUrl</code></td>
+            <td>string?</td>
+            <td>
+              Optional server URL for self-hosted instances (defaults to
+              <code>https://anomalisa.uriv.me</code>)
+            </td>
+          </tr>
+        </table>
+      </div>
 
       <h2>Signed Webhooks</h2>
       <p>

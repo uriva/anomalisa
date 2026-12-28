@@ -1,3 +1,4 @@
+import { defaultPosthogHost, defaultPosthogKey } from "./analytics.ts";
 import { escapeHtml } from "./page.ts";
 
 export const siteOrigin = "https://anomalisa.uriv.me";
@@ -491,7 +492,8 @@ app.get("/admin/anomalies", async (c) => {
         ],
         subsections: [
           {
-            heading: "Why naive binomial tests trigger false positives on sticky users",
+            heading:
+              "Why naive binomial tests trigger false positives on sticky users",
             paragraphs: [
               "If the same loyal user opens your app every day for 14 days, a naive binomial test treats those as 14 independent coin flips. When a handful of heavy users change habits, the test dramatically underestimates variance and fires false alerts.",
               "Anomalisa computes a two-way overdispersed z-score (`z <= -3.0`) combining day-level Pearson dispersion (`phi`, capped at `20`) with a user-level cluster design effect (`deff`) derived from repeated user-days (each user's exposure days, converted days, and their second moments). Sticky returning users widen the variance honestly instead of inflating statistical confidence.",
@@ -762,7 +764,9 @@ const renderBlockContent = ({ paragraphs, bullets, codes }: GuideBlock) =>
   [
     ...(paragraphs ?? []).map((p) => `<p>${renderRichText(p)}</p>`),
     ...(bullets?.length
-      ? [`<ul>${bullets.map((b) => `<li>${renderRichText(b)}</li>`).join("")}</ul>`]
+      ? [`<ul>${
+        bullets.map((b) => `<li>${renderRichText(b)}</li>`).join("")
+      }</ul>`]
       : []),
     ...(codes ?? []).map(renderCode),
   ].join("\n");
@@ -787,6 +791,92 @@ type TechArticleJsonLd = {
   author: { "@type": "Organization"; name: string; url: string };
   publisher: { "@type": "Organization"; name: string; url: string };
 };
+
+const posthogScript = `<script>
+    !function (t, e) {
+      var o, n, p, r;
+      e.__SV || (window.posthog = e,
+        e._i = [],
+        e.init = function (i, s, a) {
+          function g(t, e) {
+            var o = e.split(".");
+            2 == o.length && (t = t[o[0]], e = o[1]),
+              t[e] = function () {
+                t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+              };
+          }
+          (p = t.createElement("script")).type = "text/javascript",
+            p.crossOrigin = "anonymous",
+            p.async = !0,
+            p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
+              "/static/array.js",
+            (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
+          var u = e;
+          for (
+            void 0 !== a ? u = e[a] = [] : a = "posthog",
+              u.people = u.people || [],
+              u.toString = function (t) {
+                var e = "posthog";
+                return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
+              },
+              u.people.toString = function () {
+                return u.toString(1) + ".people (stub)";
+              },
+              o =
+                "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
+                  .split(" "),
+              n = 0;
+            n < o.length;
+            n++
+          ) g(u, o[n]);
+          e._i.push([i, s, a]);
+        },
+        e.__SV = 1);
+    }(document, window.posthog || []);
+    posthog.init("${defaultPosthogKey}", {
+      api_host: "${defaultPosthogHost}",
+      person_profiles: "identified_only",
+      capture_pageview: true,
+      capture_exceptions: true,
+      before_send: function (event) {
+        if (event && event.event === "$exception") {
+          var msg = (event.properties && event.properties.$exception_message) || "";
+          if (
+            msg.includes("ResizeObserver") || msg.includes("Script error.") ||
+            msg.includes("chrome-extension://") ||
+            msg.includes("moz-extension://") ||
+            msg.includes("Object Not Found Matching Id")
+          ) {
+            return null;
+          }
+        }
+        return event;
+      },
+    });
+    </script>`;
+
+const guideCtaScript = `<script>
+    document.querySelectorAll(".cta-box a").forEach((link) => {
+      link.addEventListener("click", () => {
+        const href = link.getAttribute("href") ?? "";
+        window.posthog?.capture("guide_cta_clicked", {
+          target: link.dataset.guideCta ?? href,
+          href,
+          path: window.location.pathname,
+        });
+      });
+    });
+    </script>`;
+
+const renderCtaBox = (heading: string, description: string) =>
+  `      <section class="cta-box">
+        <h2>${escapeHtml(heading)}</h2>
+        <p>${renderRichText(description)}</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="/app" data-guide-cta="app">Open dashboard</a>
+          <a class="btn btn-secondary" href="/docs" data-guide-cta="docs">Read API docs</a>
+        </div>
+      </section>`;
 
 const renderShell = ({
   title,
@@ -830,6 +920,7 @@ const renderShell = ({
       ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>`
       : ""
   }
+  ${posthogScript}
   <style>${guideStyles}</style>
 </head>
 <body>
@@ -858,6 +949,7 @@ ${body}
       </div>
     </footer>
   </div>
+  ${guideCtaScript}
 </body>
 </html>`;
 
@@ -891,14 +983,12 @@ export const renderGuideIndex = () => {
       <div class="guide-grid">
 ${cards}
       </div>
-      <section class="cta-box">
-        <h2>Ready to monitor your first event stream?</h2>
-        <p>Create a free project for a token, send events with <code>sendEvent</code>, and get emailed when baselines break.</p>
-        <div class="cta-actions">
-          <a class="btn btn-primary" href="/app">Open dashboard</a>
-          <a class="btn btn-secondary" href="/docs">Read API docs</a>
-        </div>
-      </section>`,
+${
+      renderCtaBox(
+        "Ready to monitor your first event stream?",
+        "Create a free project for a token, send events with `sendEvent`, and get emailed when baselines break.",
+      )
+    }`,
   });
 };
 
@@ -936,14 +1026,12 @@ export const renderGuidePage = (slug: string): string | null => {
       <h1>${escapeHtml(guide.title)}</h1>
       ${guide.intro.map((p) => `<p>${renderRichText(p)}</p>`).join("\n")}
       ${guide.sections.map(renderSection).join("\n")}
-      <section class="cta-box">
-        <h2>Start catching anomalies in minutes</h2>
-        <p>Get a project token from the dashboard, install <code>anomalisa</code>, and let decaying baselines handle the thresholds.</p>
-        <div class="cta-actions">
-          <a class="btn btn-primary" href="/app">Open dashboard</a>
-          <a class="btn btn-secondary" href="/docs">Read API docs</a>
-        </div>
-      </section>
+${
+      renderCtaBox(
+        "Start catching anomalies in minutes",
+        "Get a project token from the dashboard, install `anomalisa`, and let decaying baselines handle the thresholds.",
+      )
+    }
       <section class="related">
         <h2>Related guides</h2>
         <div class="related-links">

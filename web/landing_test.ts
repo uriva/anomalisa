@@ -367,3 +367,110 @@ Deno.test("web/index.html playground ends with /app and /guides/conversion-drop-
     "Read how conversion-drop detection avoids repeat-user false alarms",
   );
 });
+
+const readLandingHtml = () =>
+  Deno.readTextFile(new URL("./index.html", import.meta.url));
+
+const extractMobileMedia = (html: string) => {
+  const match = html.match(
+    /@media\s*\(max-width:\s*680px\)\s*\{([\s\S]*?)<\/style>/,
+  );
+  assert(match, "Expected @media (max-width: 680px) block");
+  return match[1];
+};
+
+Deno.test("web/index.html preserves Docs and Guides in mobile top nav with primary-only", async () => {
+  const html = await readLandingHtml();
+  const navMatch = html.match(/<nav class="nav-links">([\s\S]*?)<\/nav>/);
+  const mobileMedia = extractMobileMedia(html);
+  assert(navMatch, "Expected top nav in web/index.html");
+  assertStringIncludes(
+    navMatch[1],
+    '<a href="/docs" class="nav-link primary-only">Docs</a>',
+  );
+  assertStringIncludes(
+    navMatch[1],
+    '<a href="/guides" class="nav-link primary-only">Guides</a>',
+  );
+  assertStringIncludes(mobileMedia, "white-space: nowrap");
+});
+
+Deno.test("web/index.html hero includes secondary jump link to #playground", async () => {
+  const html = await readLandingHtml();
+  const heroMatch = html.match(/<section class="hero">([\s\S]*?)<\/section>/);
+  assert(heroMatch, "Expected .hero section in web/index.html");
+  const normalized = heroMatch[1].replace(/\s+/g, " ");
+  assertStringIncludes(normalized, 'href="#playground"');
+  assertStringIncludes(normalized, "Try live simulator");
+});
+
+Deno.test("web/index.html playground uses readable HTML axis labels, 44px mobile buttons, interactive cue, and playground_viewed observer", async () => {
+  const html = await readLandingHtml();
+  const playgroundMatch = html.match(
+    /<section class="section" id="playground">([\s\S]*?)<\/section>/,
+  );
+  const mobileMedia = extractMobileMedia(html);
+  assert(playgroundMatch, "Expected #playground section in web/index.html");
+
+  assertStringIncludes(playgroundMatch[1], 'id="pg-y-axis"');
+  assertStringIncludes(playgroundMatch[1], 'id="pg-x-axis"');
+  assertStringIncludes(playgroundMatch[1], 'class="pg-cue"');
+  assertEquals(html.includes('font-size="10"'), false);
+  assertEquals(html.includes('font-size="9.5"'), false);
+
+  assertStringIncludes(mobileMedia, ".pg-preset");
+  assertStringIncludes(mobileMedia, ".pg-trigger");
+  assertStringIncludes(mobileMedia, "min-height: 44px");
+
+  assertStringIncludes(html, "IntersectionObserver");
+  assertStringIncludes(html, "window.posthog && window.posthog.capture");
+  assertStringIncludes(html, '"playground_viewed"');
+});
+
+Deno.test("web/index.html quickstart includes inline /app token link above code snippet", async () => {
+  const html = await readLandingHtml();
+  const quickstartMatch = html.match(
+    /<!-- Three lines to get started -->([\s\S]*?)<!-- Interactive Anomaly Playground -->/,
+  );
+  assert(quickstartMatch, "Expected quickstart section in web/index.html");
+  const quickstart = quickstartMatch[1];
+  const tokenLinkIdx = quickstart.indexOf("Get a free project token in /app");
+  const snippetIdx = quickstart.indexOf('id="snippet-npm"');
+  assert(tokenLinkIdx >= 0, "Expected inline token CTA copy in quickstart");
+  assert(snippetIdx >= 0, "Expected snippet-npm in quickstart");
+  assert(
+    tokenLinkIdx < snippetIdx,
+    "Expected inline /app token CTA before quickstart code snippet",
+  );
+  assertStringIncludes(quickstart, 'href="/app"');
+});
+
+Deno.test("web/index.html includes FAQPage JSON-LD matching visible FAQ items", async () => {
+  const html = await readLandingHtml();
+  const jsonLdBlocks = Array.from(
+    html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g),
+    (m) => JSON.parse(m[1]),
+  );
+  const faqLd = jsonLdBlocks.find((item) => item["@type"] === "FAQPage");
+  assert(faqLd, "Expected FAQPage JSON-LD script in web/index.html");
+  assertEquals(faqLd["@context"], "https://schema.org");
+
+  const visibleQuestions = Array.from(
+    html.matchAll(/<div\s+class="faq-q">([\s\S]*?)<\/div>/g),
+    (m) => m[1].replace(/\s+/g, " ").trim(),
+  );
+  assertEquals(visibleQuestions.length, 4);
+  assertEquals(faqLd.mainEntity.length, visibleQuestions.length);
+
+  visibleQuestions.forEach((question, idx) => {
+    const entry = faqLd.mainEntity[idx];
+    assertEquals(entry["@type"], "Question");
+    assertEquals(entry.name, question);
+    assertEquals(entry.acceptedAnswer["@type"], "Answer");
+    assert(
+      typeof entry.acceptedAnswer.text === "string" &&
+        entry.acceptedAnswer.text.length > 20,
+      `Expected non-empty answer text for "${question}"`,
+    );
+  });
+});

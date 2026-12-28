@@ -64,6 +64,46 @@
         }
       }
     </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does cold-start work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Anomalisa requires 3 hourly data points (minDataPoints = 3) before statistical detection activates, collecting baseline data quietly to avoid noise on incomplete baselines. Sudden cold-start bursts of 5 or more events in an hour (minColdStartCount = 5) still trigger immediately."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does sendEvent block my application?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. sendEvent makes an asynchronous HTTP call with automatic retries. If the network or tracking endpoint fails, your business logic continues uninterrupted."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What data do you store?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Only hourly integer counts, Welford state variables (count, mean, variance), and anonymized user tokens. No event payloads, no request bodies, and no PII are stored."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do you prevent email spam during an outage?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Anomalisa incorporates directional cooldown timers and trend detection. If an event stays in an anomalous state across multiple consecutive hours without escalating, repetitive alerts are suppressed."
+            }
+          }
+        ]
+      }
+    </script>
     <link rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2'><path d='M3 3v18h18'/><path d='m19 9-5 5-4-4-3 3'/></svg>" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -168,6 +208,7 @@
       color: var(--text);
       font-family: var(--sans);
       line-height: 1.6;
+      scroll-behavior: smooth;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
@@ -462,6 +503,10 @@
       margin-bottom: 4rem;
     }
 
+    .section[id] {
+      scroll-margin-top: 72px;
+    }
+
     .section-header {
       margin-bottom: 1.35rem;
     }
@@ -500,6 +545,45 @@
     }
 
     /* Code Integration Section */
+    .token-callout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.65rem;
+      padding: 0.55rem 0.85rem;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .token-callout code {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 0.08rem 0.35rem;
+      border-radius: 3px;
+      font-size: 0.78rem;
+      color: #6ee7b7;
+    }
+
+    .token-callout-link {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: #fff;
+      text-decoration: underline;
+      text-decoration-color: var(--border-hover);
+      text-underline-offset: 3px;
+      white-space: nowrap;
+    }
+
+    .token-callout-link:hover {
+      text-decoration-color: #fff;
+    }
+
     .code-wrap {
       background: #0b0b0e;
       border: 1px solid var(--border);
@@ -611,6 +695,38 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       overflow: hidden;
+    }
+
+    .pg-cue {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      padding: 0.55rem 0.85rem;
+      background: #111117;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .pg-cue strong {
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .pg-cue-badge {
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      border-radius: 3px;
+      padding: 0.12rem 0.45rem;
+      white-space: nowrap;
     }
 
     .pg-bar {
@@ -779,14 +895,51 @@
       background: #08080b;
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius);
-      padding: 0.6rem 0.75rem 0.35rem;
+      padding: 0.65rem 0.75rem 0.5rem;
+    }
+
+    .pg-chart-stage {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0.55rem;
+      align-items: stretch;
+    }
+
+    .pg-y-axis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 6px 0 22px;
+      min-width: 2.5rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      line-height: 1;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pg-svg-col {
+      min-width: 0;
     }
 
     .pg-svg {
       display: block;
       width: 100%;
-      height: auto;
+      height: 132px;
       overflow: visible;
+    }
+
+    .pg-x-axis {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 0.35rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      line-height: 1.1;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
     }
 
     .pg-svg rect,
@@ -800,10 +953,16 @@
       justify-content: space-between;
       gap: 0.75rem;
       flex-wrap: wrap;
-      margin-top: 0.4rem;
+      margin-top: 0.5rem;
+      padding-top: 0.45rem;
+      border-top: 1px solid var(--border-subtle);
       font-family: var(--mono);
-      font-size: 0.7rem;
+      font-size: 0.72rem;
       color: var(--text-muted);
+    }
+
+    .pg-threshold-active {
+      color: #fcd34d;
     }
 
     .pg-legend-items {
@@ -1027,6 +1186,9 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
       .pg-svg rect,
       .pg-svg circle,
       .pg-preset,
@@ -1423,6 +1585,20 @@
 
     /* Responsive adjustments */
     @media (max-width: 680px) {
+      .nav-container {
+        padding: 0 1rem;
+        gap: 0.5rem;
+      }
+      .nav-links {
+        gap: 0.75rem;
+        font-size: 0.8rem;
+        white-space: nowrap;
+      }
+      .nav-cta {
+        padding: 0 0.65rem;
+        font-size: 0.78rem;
+        white-space: nowrap;
+      }
       .hero h1 {
         font-size: 2.15rem;
       }
@@ -1445,6 +1621,29 @@
       .mode-card {
         grid-template-columns: 1fr;
         gap: 0.45rem;
+      }
+      .pg-presets {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+        gap: 0.4rem;
+      }
+      .pg-preset,
+      .pg-trigger {
+        min-height: 44px;
+        padding: 0.5rem 0.65rem;
+        text-align: left;
+        line-height: 1.3;
+      }
+      .pg-trigger {
+        width: 100%;
+        justify-content: center;
+      }
+      .pg-body {
+        padding: 0.9rem 0.85rem 1rem;
+      }
+      .pg-chart-wrap {
+        padding: 0.55rem 0.55rem 0.45rem;
       }
       .pg-stats {
         grid-template-columns: repeat(2, 1fr);
@@ -1472,8 +1671,8 @@
         </a>
         <nav class="nav-links">
           <a href="#pricing" class="nav-link">Pricing</a>
-          <a href="/docs" class="nav-link">Docs</a>
-          <a href="/guides" class="nav-link">Guides</a>
+          <a href="/docs" class="nav-link primary-only">Docs</a>
+          <a href="/guides" class="nav-link primary-only">Guides</a>
           <a
             href="https://github.com/uriva/anomalisa"
             class="nav-link"
@@ -1526,6 +1725,7 @@
               <path d="M5 12h14M12 5l7 7-7 7" />
             </svg>
           </a>
+          <a href="#playground" class="btn btn-ghost">Try live simulator</a>
           <a href="/docs" class="btn btn-ghost">Documentation</a>
           <a
             href="https://github.com/uriva/anomalisa"
@@ -1566,6 +1766,11 @@
             Install the client SDK, import <code>sendEvent</code>, and send your
             key business events. No configuration files, no metric schemas.
           </p>
+        </div>
+
+        <div class="token-callout">
+          <span>Need a real key for <code>"your-project-token"</code>?</span>
+          <a href="/app" class="token-callout-link">Get a free project token in /app</a>
         </div>
 
         <div class="code-wrap">
@@ -1698,6 +1903,13 @@ curl -X POST https://anomalisa.uriv.me \
         </div>
 
         <div class="pg-shell">
+          <div class="pg-cue">
+            <span class="pg-cue-badge">Live simulator</span>
+            <span>
+              Click any scenario below or toggle <strong>Reset baseline</strong>
+              / <strong>Inject anomaly</strong> to inspect the live math and alert email.
+            </span>
+          </div>
           <div class="pg-bar">
             <div class="pg-presets" role="group" aria-label="Anomaly scenarios">
               <button
@@ -1761,13 +1973,27 @@ curl -X POST https://anomalisa.uriv.me \
             </div>
 
             <div class="pg-chart-wrap">
-              <svg
-                id="pg-sparkline"
-                class="pg-svg"
-                viewBox="0 0 680 148"
-                role="img"
-                aria-label="Hourly baseline sparkline showing detected anomaly"
-              ></svg>
+              <div class="pg-chart-stage">
+                <div class="pg-y-axis" id="pg-y-axis" aria-hidden="true">
+                  <span>72%</span>
+                  <span>36%</span>
+                  <span>0%</span>
+                </div>
+                <div class="pg-svg-col">
+                  <svg
+                    id="pg-sparkline"
+                    class="pg-svg"
+                    viewBox="0 0 600 132"
+                    role="img"
+                    aria-label="Hourly baseline sparkline showing detected anomaly"
+                  ></svg>
+                  <div class="pg-x-axis" id="pg-x-axis" aria-hidden="true">
+                    <span>-16d</span>
+                    <span>-8d</span>
+                    <span>today</span>
+                  </div>
+                </div>
+              </div>
               <div class="pg-legend">
                 <div class="pg-legend-items">
                   <span class="pg-legend-item">
@@ -2787,17 +3013,17 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
     const renderPlaygroundSparkline = (scenario, result) => {
       const svg = document.getElementById("pg-sparkline");
       if (!svg) return;
-      const W = 680;
-      const H = 148;
-      const padL = 36;
-      const padR = 14;
-      const padT = 16;
-      const padB = 26;
+      const W = Math.max(260, Math.round(svg.clientWidth || 600));
+      const H = 132;
+      const padL = 4;
+      const padR = 4;
+      const padT = 10;
+      const padB = 6;
       const chartW = W - padL - padR;
       const chartH = H - padT - padB;
       const n = result.values.length;
       const slotW = chartW / n;
-      const barW = Math.max(10, Math.min(26, slotW * 0.66));
+      const barW = Math.max(6, Math.min(24, slotW * 0.66));
       const yFor = (val) =>
         padT + chartH - (Math.max(0, Math.min(result.yMax, val)) / result.yMax) * chartH;
 
@@ -2807,12 +3033,23 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
       const threshY = yFor(result.thresholdVal);
       const midVal = Math.round(result.yMax / 2);
 
+      const yAxis = document.getElementById("pg-y-axis");
+      if (yAxis) {
+        yAxis.innerHTML = [result.yMax, midVal, 0]
+          .map((tick) => `<span>${tick}${result.yUnit}</span>`)
+          .join("");
+      }
+
+      const xAxis = document.getElementById("pg-x-axis");
+      if (xAxis) {
+        xAxis.innerHTML = scenario.axisLabels
+          .map((label) => `<span>${label}</span>`)
+          .join("");
+      }
+
       const gridLines = [0, midVal, result.yMax].map((tick) => {
         const y = yFor(tick);
-        return `
-          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#17171f" stroke-width="1" />
-          <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${tick}${result.yUnit}</text>
-        `;
+        return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#17171f" stroke-width="1" />`;
       }).join("");
 
       const bars = result.values.map((val, i) => {
@@ -2829,8 +3066,8 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
           ? "#10b981"
           : "#2e313d";
         const dot = isFlagged
-          ? `<circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="rgba(244,63,94,0.2)" />
-             <circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="#fda4af" />`
+          ? `<circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="rgba(244,63,94,0.2)" />
+             <circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="#fda4af" />`
           : isRecentQuiet
           ? `<circle cx="${cx.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#6ee7b7" />`
           : "";
@@ -2842,13 +3079,7 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
         `;
       }).join("");
 
-      const xLabels = `
-        <text x="${padL}" y="${H - 7}" text-anchor="start" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${scenario.axisLabels[0]}</text>
-        <text x="${(padL + chartW / 2).toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${scenario.axisLabels[1]}</text>
-        <text x="${W - padR}" y="${H - 7}" text-anchor="end" fill="#8b8b96" font-family="JetBrains Mono, monospace" font-size="10">${scenario.axisLabels[2]}</text>
-      `;
-
-      const labelY = threshY < padT + 14 ? threshY + 12 : threshY - 5;
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
       svg.setAttribute(
         "aria-label",
         `${scenario.title}: ${result.triggered ? "anomaly detected" : "within baseline"}, expected ${result.expectedText}, actual ${result.actualText}`,
@@ -2859,8 +3090,6 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
         <line x1="${padL}" y1="${yFor(result.mean).toFixed(1)}" x2="${W - padR}" y2="${yFor(result.mean).toFixed(1)}" stroke="rgba(147,197,253,0.38)" stroke-width="1" />
         ${bars}
         <line x1="${padL}" y1="${threshY.toFixed(1)}" x2="${W - padR}" y2="${threshY.toFixed(1)}" stroke="${result.triggered ? "#f59e0b" : "#52525b"}" stroke-width="1.25" stroke-dasharray="4 4" />
-        <text x="${W - padR}" y="${labelY.toFixed(1)}" text-anchor="end" fill="${result.triggered ? "#fcd34d" : "#8b8b96"}" font-family="JetBrains Mono, monospace" font-size="9.5">${result.thresholdText}</text>
-        ${xLabels}
       `;
     };
 
@@ -2887,7 +3116,11 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
       document.getElementById("pg-event-name").textContent = scenario.eventName;
       document.getElementById("pg-mode-chip").textContent = scenario.metric;
       document.getElementById("pg-window-caption").textContent = scenario.windowLabel;
-      document.getElementById("pg-threshold-label").textContent = result.thresholdText;
+      const thresholdEl = document.getElementById("pg-threshold-label");
+      if (thresholdEl) {
+        thresholdEl.textContent = `Threshold (${result.thresholdText})`;
+        thresholdEl.classList.toggle("pg-threshold-active", result.triggered);
+      }
 
       const badge = document.getElementById("pg-status-badge");
       badge.textContent = result.triggered ? "Alert triggered" : "Quiet · within baseline";
@@ -3001,6 +3234,37 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
     });
 
     renderPlayground();
+
+    const pgSparklineEl = document.getElementById("pg-sparkline");
+    let lastPgWidth = pgSparklineEl ? Math.round(pgSparklineEl.clientWidth) : 0;
+    window.addEventListener("resize", () => {
+      if (!pgSparklineEl) return;
+      const width = Math.round(pgSparklineEl.clientWidth);
+      if (width > 0 && Math.abs(width - lastPgWidth) >= 12) {
+        lastPgWidth = width;
+        renderPlayground();
+      }
+    });
+
+    const playgroundSection = document.getElementById("playground");
+    if (playgroundSection && typeof IntersectionObserver === "function") {
+      let playgroundViewed = false;
+      const playgroundObserver = new IntersectionObserver(
+        (entries) => {
+          if (playgroundViewed) return;
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          playgroundViewed = true;
+          if (window.posthog && window.posthog.capture) {
+            window.posthog.capture("playground_viewed", {
+              preset: pgState.preset,
+            });
+          }
+          playgroundObserver.disconnect();
+        },
+        { threshold: 0.25 },
+      );
+      playgroundObserver.observe(playgroundSection);
+    }
     </script>
   </body>
 </html>

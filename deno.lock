@@ -25,7 +25,7 @@
     "npm:@libsql/client@0.14": "0.14.0",
     "npm:@trpc/client@^11.18.0": "11.18.0_@trpc+server@11.18.0__typescript@7.0.2_typescript@7.0.2",
     "npm:@trpc/server@^11.18.0": "11.18.0_typescript@7.0.2",
-    "npm:@uriv/chaff@~0.4.58": "0.4.68",
+    "npm:@uriv/chaff@~0.4.73": "0.4.74",
     "npm:event-source-polyfill@^1.0.31": "1.0.31",
     "npm:gamla@135.0.0": "135.0.0",
     "npm:open@^10.2.0": "10.2.0",
@@ -425,8 +425,8 @@
       "os": ["win32"],
       "cpu": ["x64"]
     },
-    "@uriv/chaff@0.4.68": {
-      "integrity": "sha512-nQt71e79FFxcpamPU6ocfIcm5/FjiliLa0Mc6oZZaw4BI5jb6FXHKnxbuWgSn83TO9PydRhEACn9E3LvQq43kA==",
+    "@uriv/chaff@0.4.74": {
+      "integrity": "sha512-wvF/ZUiq2vj88Sde/+syMGU0XfW0+qWmj+MatnNJItxACY9tAmW2FB4HkYrgLf5imlndMgg4O7y5deDKfzaT2g==",
       "dependencies": [
         "@anthropic-ai/sdk",
         "@google/genai",
@@ -723,8 +723,8 @@
         "bignumber.js"
       ]
     },
-    "jwa@2.0.1": {
-      "integrity": "sha512-hRF04fqJIP8Abbkq5NKGN0Bbr3JxlQ+qhZufXVr0DvujKy93ZCbXZMHDL4EOtodSbCWxOqR8MS1tXA5hwqCXDg==",
+    "jwa@2.0.2": {
+      "integrity": "sha512-mDU7wIfQ2BLa8FpQfK96Kj+yzTGklqQSVMv8lE4xxffUPtPU/IDPIAgvl+x8alQ0+/mqKmQYaQOHSB7WQO3HMg==",
       "dependencies": [
         "buffer-equal-constant-time",
         "ecdsa-sig-formatter",
@@ -948,7 +948,7 @@
       "jsr:@uri/typed-api@0.0.16",
       "npm:@instantdb/admin@1.0.65",
       "npm:@libsql/client@0.14",
-      "npm:@uriv/chaff@~0.4.58",
+      "npm:@uriv/chaff@~0.4.73",
       "npm:gamla@135.0.0",
       "npm:zod@3.25.57"
     ]

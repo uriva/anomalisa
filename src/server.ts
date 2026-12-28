@@ -61,6 +61,7 @@ import { iconImageResponse, ogImageResponse } from "./og.ts";
 import { centerPageStyles, renderPage } from "./page.ts";
 import {
   guides,
+  guidesLastmod,
   guideUrl,
   renderGuideIndex,
   renderGuidePage,
@@ -365,21 +366,18 @@ const robotsTxt = [
   "Sitemap: https://anomalisa.uriv.me/sitemap.xml",
 ].join("\n");
 
+const renderSitemapUrl = (loc: string) =>
+  `  <url>\n    <loc>${loc}</loc>\n    <lastmod>${guidesLastmod}</lastmod>\n  </url>`;
+
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${siteOrigin}/</loc>
-  </url>
-  <url>
-    <loc>${siteOrigin}/docs</loc>
-  </url>
-  <url>
-    <loc>${siteOrigin}/guides</loc>
-  </url>
 ${
-  guides
-    .map((guide) => `  <url>\n    <loc>${guideUrl(guide.slug)}</loc>\n  </url>`)
-    .join("\n")
+  [
+    `${siteOrigin}/`,
+    `${siteOrigin}/docs`,
+    `${siteOrigin}/guides`,
+    ...guides.map(({ slug }) => guideUrl(slug)),
+  ].map(renderSitemapUrl).join("\n")
 }
 </urlset>`;
 
@@ -396,10 +394,16 @@ npm i anomalisa
 # or: deno add npm:anomalisa
 \`\`\`
 
-Send events from your backend or frontend:
+Send events, inspect anomalies or hourly counts, capture browser errors, and verify signed webhook alerts:
 
 \`\`\`ts
-import { sendEvent, getAnomalies, captureClientErrors } from "anomalisa";
+import {
+  sendEvent,
+  getAnomalies,
+  getEventCounts,
+  verifyWebhookSignature,
+  captureClientErrors,
+} from "anomalisa";
 
 await sendEvent({
   token: "your-project-token",
@@ -408,9 +412,23 @@ await sendEvent({
 });
 
 const { anomalies } = await getAnomalies({ token: "your-project-token" });
+const { events } = await getEventCounts({ token: "your-project-token" });
+
+const valid = await verifyWebhookSignature({
+  payload: rawBody,
+  signature: req.headers.get("x-anomalisa-signature") ?? "",
+  secret: process.env.ANOMALISA_WEBHOOK_SECRET ?? "",
+});
 
 captureClientErrors({ token: "your-project-token" });
 \`\`\`
+
+Verified SDK exports (\`mod.ts\`):
+- \`sendEvent({ token, eventName, userId?, baseUrl? })\` -> \`Promise<Record<string, never>>\`
+- \`getAnomalies({ token, baseUrl? })\` -> \`Promise<{ anomalies: Anomaly[] }>\`
+- \`getEventCounts({ token, baseUrl? })\` -> \`Promise<{ events: Record<string, { bucket: string, count: number }[]> }>\`
+- \`verifyWebhookSignature({ payload, signature, secret })\` -> \`Promise<boolean>\` (verifies \`X-Anomalisa-Signature: t=<unix>,v1=<hmac_sha256_hex>\`)
+- \`captureClientErrors({ token, userId?, baseUrl? })\` -> \`(eventName: string) => void\`
 
 ## Raw HTTP API
 

@@ -2,6 +2,11 @@ import { defaultPosthogHost, defaultPosthogKey } from "./analytics.ts";
 import { escapeHtml } from "./page.ts";
 
 export const siteOrigin = "https://anomalisa.uriv.me";
+export const guidesLastmod = "2026-12-28";
+
+const ogImageUrl = `${siteOrigin}/og.png`;
+const ogImageAlt = "anomalisa: zero-config statistical anomaly detection";
+const schemaContext = "https://schema.org";
 
 type CodeBlock = {
   label?: string;
@@ -539,6 +544,556 @@ export const getFunnelDrops = async (token: string) => {
       },
     ],
   },
+  {
+    slug: "stripe-webhook-payment-drop-alerts",
+    title: "Catch silent Stripe payment drops and webhook failures",
+    shortTitle: "Stripe payments & webhooks",
+    description:
+      "Track Stripe checkout starts, payment completions, and webhook failures with sendEvent, catch silent checkout regressions with conversionDrop, and verify signed Anomalisa webhook alerts.",
+    category: "Payments & billing",
+    datePublished: guidesLastmod,
+    intro: [
+      "Payment bugs rarely announce themselves with a clean spike of HTTP 500s. An expired Stripe webhook secret, a broken price ID after a deploy, or a silently failing 3DS redirect can cut completed payments in half while your site still returns 200 OK.",
+      "With `anomalisa`, you emit low-cardinality checkout and payment events via `sendEvent`, let `conversionDrop` learn your `checkout_started` to `payment_succeeded` baseline automatically, and verify signed Anomalisa webhook alerts with `verifyWebhookSignature`.",
+    ],
+    sections: [
+      {
+        heading: "1. Track checkout starts and Stripe webhook outcomes",
+        paragraphs: [
+          "Pass the same opaque customer or account ID as `userId` on both checkout creation and your Stripe webhook handler. Never pass raw email addresses or card details.",
+        ],
+        codes: [
+          {
+            label: "src/billing/checkout.ts",
+            content: `import { sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+const trackBillingEvent = (eventName: string, userId?: string) => {
+  if (!token) return;
+  void sendEvent({
+    token,
+    eventName,
+    ...(userId ? { userId } : {}),
+  }).catch(() => {});
+};
+
+export const startStripeCheckout = async (accountId: string) => {
+  trackBillingEvent("checkout_started", accountId);
+  const session = await createStripeSession(accountId);
+  if (!session.url) {
+    trackBillingEvent("checkout_session_failed", accountId);
+    throw new Error("Stripe checkout session missing URL");
+  }
+  return session.url;
+};`,
+          },
+          {
+            label: "src/billing/stripeWebhook.ts",
+            content: `import { sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const handleStripeWebhook = async (
+  rawBody: string,
+  stripeSignature: string | null,
+) => {
+  const event = verifyStripeSignature(rawBody, stripeSignature);
+  if (!event) {
+    await sendEvent({ token, eventName: "stripe_webhook_invalid_signature" })
+      .catch(() => {});
+    return new Response("Invalid signature", { status: 400 });
+  }
+
+  const accountId = event.data.object.client_reference_id ?? undefined;
+
+  if (event.type === "checkout.session.completed") {
+    await sendEvent({
+      token,
+      eventName: "payment_succeeded",
+      ...(accountId ? { userId: accountId } : {}),
+    }).catch(() => {});
+  }
+
+  if (event.type === "invoice.payment_failed") {
+    await sendEvent({
+      token,
+      eventName: "payment_failed",
+      ...(accountId ? { userId: accountId } : {}),
+    }).catch(() => {});
+  }
+
+  return new Response("ok", { status: 200 });
+};`,
+          },
+        ],
+        bullets: [
+          "Track `stripe_webhook_invalid_signature` and `payment_failed` to catch misconfigured webhook secrets or processor incidents via `totalCount` and `percentageSpike`.",
+          "Track `checkout_started` and `payment_succeeded` with the same opaque `userId` so Anomalisa discovers the funnel automatically.",
+        ],
+      },
+      {
+        heading: "2. How conversionDrop catches silent checkout regressions",
+        paragraphs: [
+          "If traffic rises during a launch while Stripe payments quietly fail for a subset of customers, total payment count might look flat while conversion collapses. Anomalisa's daily `conversionDrop` detector automatically pairs `checkout_started -> payment_succeeded` using unique identified user-days.",
+        ],
+        bullets: [
+          "Compares rolling 2, 3, or 4-day recent windows against the prior 14-day baseline.",
+          "Alerts only when conversion drops at least 8 percentage points absolute and 10% relative (`z <= -3.0`) with day-level and user-cluster dispersion adjustment so repeat buyers do not trigger false alarms.",
+          "Skips error and failure event names automatically when pairing funnels, so `payment_failed` spikes stay on hourly count detectors instead of polluting conversion ratios.",
+        ],
+      },
+      {
+        heading: "3. Verify signed Anomalisa alert webhooks",
+        paragraphs: [
+          "On Pro, configure a project webhook URL and secret in `/app` so Anomalisa POSTs every detected billing anomaly with an `X-Anomalisa-Signature` header (`t=<unix_seconds>,v1=<hmac_sha256_hex>`). Verify the raw body with `verifyWebhookSignature` before paging on-call or pausing a bad deploy.",
+        ],
+        codes: [
+          {
+            label: "src/billing/anomalisaAlertWebhook.ts",
+            content:
+              `import { type Anomaly, verifyWebhookSignature } from "anomalisa";
+
+const webhookSecret = process.env.ANOMALISA_WEBHOOK_SECRET ?? "";
+
+export const handleAnomalisaAlert = async (req: Request) => {
+  const payload = await req.text();
+  const signature = req.headers.get("x-anomalisa-signature") ?? "";
+
+  const valid = await verifyWebhookSignature({
+    payload,
+    signature,
+    secret: webhookSecret,
+  });
+  if (!valid) return new Response("Invalid signature", { status: 401 });
+
+  const anomaly: Anomaly = JSON.parse(payload);
+  if (
+    anomaly.metric === "conversionDrop" ||
+    anomaly.eventName.startsWith("payment_") ||
+    anomaly.eventName.startsWith("stripe_webhook_")
+  ) {
+    await notifyBillingOncall(anomaly);
+  }
+
+  return new Response("ok", { status: 200 });
+};`,
+          },
+        ],
+      },
+      {
+        heading: "4. Smoke-test from the terminal",
+        paragraphs: [
+          "Verify your project token and event names with a quick `curl` call before shipping to production.",
+        ],
+        codes: [
+          {
+            label: "curl",
+            content: `curl -X POST https://anomalisa.uriv.me \\
+  -H "Content-Type: application/json" \\
+  -d '{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"acct_123","eventName":"payment_succeeded"}}'`,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "nodejs-express-fastify",
+    title:
+      "Anomaly detection for Node.js, Bun, Express, and Fastify without Prometheus",
+    shortTitle: "Node.js, Express & Fastify",
+    description:
+      "Add non-blocking anomaly detection to Node.js, Bun, Express, and Fastify APIs with sendEvent to catch 5xx spikes, per-user abuse (userSpike), and silent route drops without Prometheus.",
+    category: "Backend APIs",
+    datePublished: guidesLastmod,
+    intro: [
+      "Standing up Prometheus, Alertmanager, Grafana, and custom PromQL rules just to learn when an Express or Fastify API starts throwing 500s or gets hammered by one abusive account is heavy operational overhead for small teams.",
+      "With `anomalisa`, a tiny non-blocking helper around `sendEvent` tracks low-cardinality API outcomes across Node.js and Bun. Decaying Welford baselines alert you to 5xx spikes, single-user abuse (`userSpike`), and silent traffic drops (`percentageDrop`) with zero metric servers to maintain.",
+    ],
+    sections: [
+      {
+        heading: "1. Install the zero-dependency SDK",
+        paragraphs: [
+          "`anomalisa` uses standard `fetch` (built into Node.js 18+ and Bun) and ships zero runtime dependencies. Store your project token from `/app` in `ANOMALISA_TOKEN`.",
+        ],
+        codes: [
+          {
+            label: "Terminal",
+            content: `npm i anomalisa
+# or with Bun:
+bun add anomalisa`,
+          },
+        ],
+      },
+      {
+        heading: "2. Create a non-blocking reporter helper",
+        paragraphs: [
+          "Never block HTTP responses waiting on telemetry. Wrap `sendEvent` in a tiny helper that swallows transient errors and keeps event names low-cardinality. The SDK automatically retries failed requests up to 2 times with a 500ms initial backoff and a 5-second timeout.",
+        ],
+        codes: [
+          {
+            label: "src/telemetry.ts",
+            content: `import { sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const reportApiEvent = (eventName: string, userId?: string) => {
+  if (!token) return;
+  void sendEvent({
+    token,
+    eventName,
+    ...(userId ? { userId } : {}),
+  }).catch(() => {});
+};`,
+          },
+        ],
+        bullets: [
+          "Emit `api_5xx` for server errors and `api_429` or `auth_failed` for abuse and credential-stuffing bursts.",
+          "Pass an opaque authenticated `userId` on sensitive routes like `search_executed` or `export_requested` so `userSpike` flags any single account exceeding `3.5 sigma` above the normal per-user hourly max.",
+          "Emit a healthy route completion event like `orders_api_ok` so `percentageDrop` catches silent upstream routing or DNS failures when traffic disappears.",
+        ],
+      },
+      {
+        heading: "3. Wire into Express or Fastify",
+        paragraphs: [
+          "Hook into response completion so latency stays untouched and every route inherits anomaly monitoring automatically.",
+        ],
+        codes: [
+          {
+            label: "Express middleware (src/expressApp.ts)",
+            content: `import express from "express";
+import { reportApiEvent } from "./telemetry.ts";
+
+export const app = express();
+
+app.use((req, res, next) => {
+  res.on("finish", () => {
+    const userId = req.header("x-user-id") ?? undefined;
+    if (res.statusCode >= 500) reportApiEvent("api_5xx", userId);
+    if (res.statusCode === 401) reportApiEvent("auth_failed", userId);
+    if (res.statusCode === 429) reportApiEvent("api_rate_limited", userId);
+  });
+  next();
+});
+
+app.post("/api/orders", (req, res) => {
+  const userId = req.header("x-user-id") ?? undefined;
+  reportApiEvent("order_created", userId);
+  res.status(201).json({ ok: true });
+});`,
+          },
+          {
+            label: "Fastify hook (src/fastifyApp.ts)",
+            content: `import Fastify from "fastify";
+import { reportApiEvent } from "./telemetry.ts";
+
+export const fastify = Fastify();
+
+fastify.addHook("onResponse", (request, reply, done) => {
+  const header = request.headers["x-user-id"];
+  const userId = typeof header === "string" ? header : undefined;
+  if (reply.statusCode >= 500) reportApiEvent("api_5xx", userId);
+  if (reply.statusCode === 401) reportApiEvent("auth_failed", userId);
+  if (reply.statusCode === 429) reportApiEvent("api_rate_limited", userId);
+  done();
+});
+
+fastify.post("/api/orders", async (request) => {
+  const header = request.headers["x-user-id"];
+  const userId = typeof header === "string" ? header : undefined;
+  reportApiEvent("order_created", userId);
+  return { ok: true };
+});`,
+          },
+        ],
+        subsections: [
+          {
+            heading: "Avoiding high-cardinality paths",
+            paragraphs: [
+              "Group events by outcome (`api_5xx`, `order_created`, `pdf_export`) rather than raw URLs containing IDs like `/users/9182`. Stable event names build tight Welford baselines within a few hours.",
+            ],
+          },
+        ],
+      },
+      {
+        heading: "4. Query anomalies or hourly counts from a health script",
+        paragraphs: [
+          "Because Anomalisa stores hourly UTC counts and detected anomalies for your project, any Node.js or Bun script can inspect recent spikes or drops with `getAnomalies` and `getEventCounts` without maintaining a Prometheus instance.",
+        ],
+        codes: [
+          {
+            label: "scripts/inspectApiHealth.ts",
+            content: `import { getAnomalies, getEventCounts } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+const [{ anomalies }, { events }] = await Promise.all([
+  getAnomalies({ token }),
+  getEventCounts({ token }),
+]);
+
+const abuseAlerts = anomalies.filter((item) => item.metric === "userSpike");
+console.log({
+  recentAnomalies: anomalies.length,
+  abuseAlerts,
+  trackedEvents: Object.keys(events),
+});`,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "cron-background-job-monitoring",
+    title: "Monitor cron jobs, stalled queues, and retry storms with one line",
+    shortTitle: "Cron & background jobs",
+    description:
+      "Catch stalled background queues, silent cron drops with percentageDrop 2h/6h/24h rolling windows, and retry storms using a single curl command or sendEvent call.",
+    category: "Jobs & queues",
+    datePublished: guidesLastmod,
+    intro: [
+      "Background workers and cron schedules fail silently more often than web servers. A dead queue consumer, an expired DB credential, or a stuck lock leaves zero HTTP errors while emails, invoice syncs, or data pipelines quietly stop running.",
+      "Sending a single completion event at the end of every job run turns Anomalisa into a zero-config dead-man's switch and retry-storm detector. You do not need to hardcode expected job cadence or maintain separate heartbeat monitors.",
+    ],
+    sections: [
+      {
+        heading: "1. One-line curl heartbeat for cron jobs and shell scripts",
+        paragraphs: [
+          "Append one `curl` call after a cron script succeeds. Anomalisa counts every completion in hourly UTC buckets and learns your schedule automatically.",
+        ],
+        codes: [
+          {
+            label: "crontab / bash",
+            content:
+              `run_nightly_sync && curl -fsS -X POST https://anomalisa.uriv.me \\
+  -H "Content-Type: application/json" \\
+  -d '{"endpoint":"sendEvent","payload":{"token":"'"$ANOMALISA_TOKEN"'","eventName":"nightly_sync_completed"}}'`,
+          },
+        ],
+        bullets: [
+          "Use a positive completion name such as `nightly_sync_completed` or `email_job_processed`.",
+          "Avoid naming your success heartbeat with words like `error`, `fail`, `rejection`, or `exception`, because Anomalisa intentionally skips `percentageDrop` alerts on error-named events.",
+        ],
+      },
+      {
+        heading: "2. Instrument queue workers to catch stalls and retry storms",
+        paragraphs: [
+          "In BullMQ, SQS, Cloudflare Queues, or custom TypeScript workers, report both job completions (`job_completed`) and retries (`job_retried`). Completions alert when a queue stalls; retries alert when a downstream dependency triggers a retry storm.",
+        ],
+        codes: [
+          {
+            label: "src/worker/jobWrapper.ts",
+            content: `import { sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+const ping = (eventName: string, tenantId?: string) =>
+  token
+    ? sendEvent({
+      token,
+      eventName,
+      ...(tenantId ? { userId: tenantId } : {}),
+    }).catch(() => {})
+    : Promise.resolve();
+
+export const runMonitoredJob = async (
+  job: { name: string; attemptsMade: number; tenantId?: string },
+  execute: () => Promise<void>,
+) => {
+  if (job.attemptsMade > 0) {
+    await ping(\`\${job.name}_retried\`, job.tenantId);
+  }
+  try {
+    await execute();
+    await ping(\`\${job.name}_completed\`, job.tenantId);
+  } catch (err) {
+    await ping(\`\${job.name}_failed\`, job.tenantId);
+    throw err;
+  }
+};`,
+          },
+        ],
+      },
+      {
+        heading:
+          "3. How percentageDrop 2h, 6h, and 24h windows catch silent stalls",
+        paragraphs: [
+          "When a queue slows down or stops completely, a single quiet hour might look noisy on low-volume jobs, while a stalled worker over 2, 6, or 24 hours is unmistakable. Anomalisa runs hourly empty-bucket checks and compares three rolling windows against the same hours over the prior 3 to 6 days (`z >= 2.5`).",
+        ],
+        bullets: [
+          "`2h` rolling window: alerts on a `>= 90%` drop when the prior 2-hour window mean is at least `16` events (absolute drop `>= 14`). Catches sudden worker crashes fast.",
+          "`6h` rolling window: alerts on a `>= 75%` drop when the prior 6-hour window mean is at least `25` events (absolute drop `>= 20`). Catches partial consumer degradation.",
+          "`24h` rolling window: alerts on a `>= 70%` drop when the prior 24-hour window mean is at least `50` events (absolute drop `>= 30`). Catches daily cron and batch pipeline stalls.",
+          "High-volume queues (`mean >= 30/hr`) also trigger single-hour `percentageDrop` alerts on `>50%` drops, while retry storms trigger `totalCount`, `percentageSpike`, and per-tenant `userSpike` alerts.",
+        ],
+      },
+      {
+        heading: "4. Audit recent hourly job throughput with getEventCounts",
+        paragraphs: [
+          "Pull hourly UTC bucket counts directly from your ops CLI or deploy check using `getEventCounts`.",
+        ],
+        codes: [
+          {
+            label: "scripts/checkJobBuckets.ts",
+            content: `import { getEventCounts } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+const { events } = await getEventCounts({ token });
+const recentBuckets = (events.email_job_completed ?? []).slice(-6);
+console.log(recentBuckets);`,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "slack-discord-pagerduty-webhook-alerts",
+    title:
+      "Route signed Anomalisa webhook alerts to Slack, Discord, PagerDuty, and GitHub",
+    shortTitle: "Slack, Discord & PagerDuty",
+    description:
+      "Verify X-Anomalisa-Signature webhooks with verifyWebhookSignature, route anomaly alerts to Slack, Discord, or PagerDuty, and enable automated AI GitHub issue investigation.",
+    category: "Alert routing",
+    datePublished: guidesLastmod,
+    intro: [
+      "Every Anomalisa project sends anomaly alerts by email out of the box, and you can also configure a project webhook URL in `/app` to push every anomaly as JSON to your own endpoint or automation relay.",
+      "On Pro, Anomalisa signs every webhook request with `X-Anomalisa-Signature`, retries failed deliveries automatically, and can open GitHub investigation issues directly when an anomaly looks like a real production bug or outage.",
+    ],
+    sections: [
+      {
+        heading: "1. Understand the webhook payload and signature header",
+        paragraphs: [
+          "Anomalisa sends an HTTP `POST` with `Content-Type: application/json`, a 5-second timeout, and the `Anomaly` object as the JSON body. When a webhook secret is configured on Pro, requests include `X-Anomalisa-Signature: t=<unix_seconds>,v1=<hmac_sha256_hex>` computed over `${timestamp}.${rawBody}` and retry up to 2 times (500ms initial backoff) on non-2xx responses.",
+        ],
+        codes: [
+          {
+            label: "Sample webhook JSON payload",
+            content: `{
+  "projectId": "proj_123",
+  "eventName": "payment_succeeded",
+  "bucket": "2026-12-28T14",
+  "expected": 48,
+  "actual": 4,
+  "zScore": -3.9,
+  "detectedAt": "2026-12-28T15:00:02.000Z",
+  "metric": "percentageDrop"
+}`,
+          },
+        ],
+      },
+      {
+        heading:
+          "2. Verify X-Anomalisa-Signature and forward to Slack, Discord, or PagerDuty",
+        paragraphs: [
+          "Always verify the raw request body using `verifyWebhookSignature` from `anomalisa` before parsing JSON or dispatching notifications.",
+        ],
+        codes: [
+          {
+            label: "src/alertRouter.ts",
+            content:
+              `import { type Anomaly, verifyWebhookSignature } from "anomalisa";
+
+const formatSummary = (a: Anomaly) =>
+  \`[Anomalisa] \${a.eventName} (\${a.metric}): actual \${a.actual} vs expected \${a.expected} (z=\${a.zScore}) in \${a.bucket} UTC\`;
+
+const sendToSlack = (webhookUrl: string, anomaly: Anomaly) =>
+  fetch(webhookUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: formatSummary(anomaly) }),
+  });
+
+const sendToDiscord = (webhookUrl: string, anomaly: Anomaly) =>
+  fetch(webhookUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: formatSummary(anomaly) }),
+  });
+
+const triggerPagerDuty = (routingKey: string, anomaly: Anomaly) =>
+  fetch("https://events.pagerduty.com/v2/enqueue", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      routing_key: routingKey,
+      event_action: "trigger",
+      dedup_key: \`anomalisa:\${anomaly.projectId}:\${anomaly.eventName}:\${anomaly.bucket}\`,
+      payload: {
+        summary: formatSummary(anomaly),
+        source: "anomalisa",
+        severity: anomaly.metric === "conversionDrop" ? "critical" : "error",
+        custom_details: anomaly,
+      },
+    }),
+  });
+
+export const handleAnomalisaWebhook = async (req: Request): Promise<Response> => {
+  const payload = await req.text();
+  const signature = req.headers.get("x-anomalisa-signature") ?? "";
+  const secret = process.env.ANOMALISA_WEBHOOK_SECRET ?? "";
+
+  const isValid = await verifyWebhookSignature({ payload, signature, secret });
+  if (!isValid) return new Response("Invalid signature", { status: 401 });
+
+  const anomaly: Anomaly = JSON.parse(payload);
+  const deliveries: Promise<Response>[] = [];
+
+  if (process.env.SLACK_WEBHOOK_URL) {
+    deliveries.push(sendToSlack(process.env.SLACK_WEBHOOK_URL, anomaly));
+  }
+  if (process.env.DISCORD_WEBHOOK_URL) {
+    deliveries.push(sendToDiscord(process.env.DISCORD_WEBHOOK_URL, anomaly));
+  }
+  if (
+    process.env.PAGERDUTY_ROUTING_KEY &&
+    (anomaly.metric === "conversionDrop" || anomaly.eventName === "api_5xx")
+  ) {
+    deliveries.push(triggerPagerDuty(process.env.PAGERDUTY_ROUTING_KEY, anomaly));
+  }
+
+  await Promise.all(deliveries);
+  return new Response("ok", { status: 200 });
+};`,
+          },
+        ],
+        subsections: [
+          {
+            heading: "Why verify before parsing",
+            paragraphs: [
+              "`verifyWebhookSignature` checks the HMAC-SHA256 digest in constant time against the exact raw string Anomalisa signed. Re-serializing parsed JSON can change whitespace or key order and break signature verification.",
+            ],
+          },
+        ],
+      },
+      {
+        heading: "3. Enable automated GitHub issue investigation",
+        paragraphs: [
+          "In `/app`, connect a GitHub repository and token to your project. Every alert email includes a one-click Create GitHub issue link (`/investigate`) prefilled with the anomaly summary, recent hourly counts, and an investigation prompt.",
+        ],
+        bullets: [
+          "On Pro, Anomalisa also evaluates incoming alerts automatically and opens a GitHub issue when the alert reflects an error spike, a complete drop to `actual = 0` on a core healthy event, or a statistically significant `conversionDrop`.",
+          "Healthy usage spikes, partial off-peak drops (`actual > 0`), and expected rate-limit/guardrail events are skipped automatically.",
+          "Issues are deduplicated against any GitHub issue opened for the same incident in the last 24 hours, and opened issue links appear directly inside your alert email.",
+        ],
+      },
+      {
+        heading: "4. Test your alert pipeline",
+        paragraphs: [
+          "Use the Send test alert button inside `/app` or call `getAnomalies` from your deployment pipeline to confirm end-to-end delivery.",
+        ],
+        codes: [
+          {
+            label: "scripts/verifyAlerts.ts",
+            content: `import { getAnomalies } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+const { anomalies } = await getAnomalies({ token });
+console.log(\`Found \${anomalies.length} stored anomalies\`);`,
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 const guideStyles = `
@@ -626,6 +1181,7 @@ const guideStyles = `
       font-size: 0.85em;
     }
     .code-wrap { margin: 1rem 0 1.5rem; }
+    .code-pre-wrap { position: relative; }
     .code-label {
       font-family: "SF Mono", "Fira Code", ui-monospace, monospace;
       font-size: 0.75rem;
@@ -640,14 +1196,14 @@ const guideStyles = `
       background: #111114;
       border: 1px solid #222228;
       border-radius: 8px;
-      padding: 1rem 1.15rem;
+      padding: 1rem 4.75rem 1rem 1.15rem;
       overflow-x: auto;
       font-family: "SF Mono", "Fira Code", ui-monospace, monospace;
       font-size: 0.82rem;
       line-height: 1.6;
       color: #d4dce6;
     }
-    .code-label + pre.code-block { border-radius: 0 0 8px 8px; }
+    .code-label + .code-pre-wrap pre.code-block { border-radius: 0 0 8px 8px; }
     pre.code-block code {
       background: none;
       padding: 0;
@@ -657,6 +1213,33 @@ const guideStyles = `
     pre.code-block:focus {
       outline: 2px solid #7eb8ff;
       outline-offset: 2px;
+    }
+    .btn-copy-code {
+      position: absolute;
+      top: 0.65rem;
+      right: 0.65rem;
+      background: #1a1a1f;
+      color: #b4b4bd;
+      border: 1px solid #2c2c34;
+      border-radius: 5px;
+      padding: 0.25rem 0.6rem;
+      font-size: 0.75rem;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .btn-copy-code:hover {
+      background: #24242b;
+      color: #fff;
+      border-color: #3f3f46;
+    }
+    .btn-copy-code:focus-visible {
+      outline: 2px solid #7eb8ff;
+      outline-offset: 2px;
+    }
+    .btn-copy-code[data-copied="true"] {
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.45);
     }
     .cta-box {
       background: #141417;
@@ -756,9 +1339,15 @@ const renderRichText = (text: string) =>
 const renderCode = (code: CodeBlock) =>
   `<div class="code-wrap">${
     code.label ? `<div class="code-label">${escapeHtml(code.label)}</div>` : ""
-  }<pre class="code-block" tabindex="0"><code>${
+  }<div class="code-pre-wrap"><pre class="code-block" tabindex="0"><code>${
     escapeHtml(code.content)
-  }</code></pre></div>`;
+  }</code></pre><button type="button" class="btn-copy-code" aria-label="${
+    escapeHtml(
+      code.label ? `Copy ${code.label} code snippet` : "Copy code snippet",
+    )
+  }" data-code-label="${
+    escapeHtml(code.label ?? "")
+  }">Copy</button></div></div>`;
 
 const renderBlockContent = ({ paragraphs, bullets, codes }: GuideBlock) =>
   [
@@ -781,15 +1370,66 @@ const renderSection = (section: GuideSection) =>
     ),
   ].join("\n");
 
+type OrganizationJsonLd = {
+  "@type": "Organization";
+  name: string;
+  url: string;
+};
+
 type TechArticleJsonLd = {
-  "@context": "https://schema.org";
+  "@context": typeof schemaContext;
   "@type": "TechArticle";
   headline: string;
   description: string;
   url: string;
+  image: string;
   datePublished: string;
-  author: { "@type": "Organization"; name: string; url: string };
-  publisher: { "@type": "Organization"; name: string; url: string };
+  author: OrganizationJsonLd;
+  publisher: OrganizationJsonLd;
+};
+
+type BreadcrumbItemJsonLd = {
+  "@type": "ListItem";
+  position: number;
+  name: string;
+  item: string;
+};
+
+type BreadcrumbListJsonLd = {
+  "@context": typeof schemaContext;
+  "@type": "BreadcrumbList";
+  itemListElement: BreadcrumbItemJsonLd[];
+};
+
+type GuideListItemJsonLd = {
+  "@type": "ListItem";
+  position: number;
+  name: string;
+  url: string;
+};
+
+type CollectionPageJsonLd = {
+  "@context": typeof schemaContext;
+  "@type": "CollectionPage";
+  name: string;
+  description: string;
+  url: string;
+  mainEntity: {
+    "@type": "ItemList";
+    numberOfItems: number;
+    itemListElement: GuideListItemJsonLd[];
+  };
+};
+
+type JsonLdBlock =
+  | TechArticleJsonLd
+  | BreadcrumbListJsonLd
+  | CollectionPageJsonLd;
+
+const orgEntity: OrganizationJsonLd = {
+  "@type": "Organization",
+  name: "Anomalisa",
+  url: siteOrigin,
 };
 
 const posthogScript = `<script>
@@ -866,6 +1506,34 @@ const guideCtaScript = `<script>
         });
       });
     });
+    document.querySelectorAll(".btn-copy-code").forEach((btn, index) => {
+      btn.addEventListener("click", async () => {
+        const codeEl = btn.parentElement?.querySelector("code");
+        const text = (codeEl?.textContent ?? "").trim();
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = "Copied";
+          btn.dataset.copied = "true";
+          window.posthog?.capture("guide_snippet_copied", {
+            label: btn.dataset.codeLabel ?? "",
+            index,
+            path: window.location.pathname,
+          });
+          clearTimeout(Number(btn.dataset.copyTimer || 0));
+          btn.dataset.copyTimer = String(
+            setTimeout(() => {
+              if (btn.isConnected) {
+                btn.textContent = "Copy";
+                delete btn.dataset.copied;
+              }
+            }, 1500),
+          );
+        } catch {
+          // Ignore clipboard permission errors.
+        }
+      });
+    });
     </script>`;
 
 const renderCtaBox = (heading: string, description: string) =>
@@ -878,19 +1546,27 @@ const renderCtaBox = (heading: string, description: string) =>
         </div>
       </section>`;
 
+const renderJsonLdBlocks = (blocks: JsonLdBlock[]) =>
+  blocks
+    .map(
+      (block) =>
+        `<script type="application/ld+json">${JSON.stringify(block)}</script>`,
+    )
+    .join("\n  ");
+
 const renderShell = ({
   title,
   description,
   canonicalUrl,
   ogType,
-  jsonLd,
+  jsonLd = [],
   body,
 }: {
   title: string;
   description: string;
   canonicalUrl: string;
   ogType: "website" | "article";
-  jsonLd?: TechArticleJsonLd;
+  jsonLd?: JsonLdBlock[];
   body: string;
 }) =>
   `<!DOCTYPE html>
@@ -906,20 +1582,17 @@ const renderShell = ({
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
-  <meta property="og:image" content="${siteOrigin}/og.png" />
+  <meta property="og:image" content="${ogImageUrl}" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="anomalisa: zero-config statistical anomaly detection" />
+  <meta property="og:image:alt" content="${ogImageAlt}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
-  <meta name="twitter:image" content="${siteOrigin}/og.png" />
-  ${
-    jsonLd
-      ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>`
-      : ""
-  }
+  <meta name="twitter:image" content="${ogImageUrl}" />
+  <meta name="twitter:image:alt" content="${ogImageAlt}" />
+  ${renderJsonLdBlocks(jsonLd)}
   ${posthogScript}
   <style>${guideStyles}</style>
 </head>
@@ -961,7 +1634,24 @@ export const renderGuideIndex = () => {
   const canonicalUrl = `${siteOrigin}/guides`;
   const title = "TypeScript integration guides | anomalisa";
   const description =
-    "Focused TypeScript guides for integrating Anomalisa with Cloudflare Workers, Next.js App Router, Hono APIs, and zero-config conversion drop alerts.";
+    "Practical guides for integrating Anomalisa with Cloudflare Workers, Next.js, Hono, Node.js, Express, Fastify, Stripe payments, cron jobs, and Slack, Discord, or PagerDuty webhooks.";
+  const collectionJsonLd: CollectionPageJsonLd = {
+    "@context": schemaContext,
+    "@type": "CollectionPage",
+    name: title,
+    description,
+    url: canonicalUrl,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: guides.length,
+      itemListElement: guides.map((guide, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: guide.title,
+        url: guideUrl(guide.slug),
+      })),
+    },
+  };
   const cards = guides
     .map(
       (guide) =>
@@ -977,9 +1667,10 @@ export const renderGuideIndex = () => {
     description,
     canonicalUrl,
     ogType: "website",
+    jsonLd: [collectionJsonLd],
     body: `      <div class="category">Integration guides</div>
       <h1>Anomalisa TypeScript guides</h1>
-      <p>Short, practical setup guides for sending events and catching silent production drops across modern TypeScript stacks.</p>
+      <p>Short, practical setup guides for sending events, routing signed webhook alerts, and catching silent production drops across modern stacks.</p>
       <div class="guide-grid">
 ${cards}
       </div>
@@ -1006,22 +1697,47 @@ export const renderGuidePage = (slug: string): string | null => {
         }</a>`,
     )
     .join("\n");
-  const jsonLd: TechArticleJsonLd = {
-    "@context": "https://schema.org",
+  const articleJsonLd: TechArticleJsonLd = {
+    "@context": schemaContext,
     "@type": "TechArticle",
     headline: guide.title,
     description: guide.description,
     url: canonicalUrl,
+    image: ogImageUrl,
     datePublished: guide.datePublished,
-    author: { "@type": "Organization", name: "Anomalisa", url: siteOrigin },
-    publisher: { "@type": "Organization", name: "Anomalisa", url: siteOrigin },
+    author: orgEntity,
+    publisher: orgEntity,
+  };
+  const breadcrumbJsonLd: BreadcrumbListJsonLd = {
+    "@context": schemaContext,
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: `${siteOrigin}/`,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Guides",
+        item: `${siteOrigin}/guides`,
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: guide.title,
+        item: canonicalUrl,
+      },
+    ],
   };
   return renderShell({
     title,
     description: guide.description,
     canonicalUrl,
     ogType: "article",
-    jsonLd,
+    jsonLd: [articleJsonLd, breadcrumbJsonLd],
     body: `      <div class="category">${escapeHtml(guide.category)}</div>
       <h1>${escapeHtml(guide.title)}</h1>
       ${guide.intro.map((p) => `<p>${renderRichText(p)}</p>`).join("\n")}

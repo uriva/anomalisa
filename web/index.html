@@ -1819,14 +1819,18 @@ curl -X POST https://anomalisa.uriv.me \
             </p>
 
             <div class="pg-cta">
-              <a href="/app" class="btn btn-primary">
+              <a href="/app" class="btn btn-primary" data-pg-cta="app">
                 <span>Try this on your own events</span>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
                   stroke="currentColor" stroke-width="2">
                   <path d="M5 12h14M12 5l7 7-7 7" />
                 </svg>
               </a>
-              <a href="/guides/conversion-drop-alerts" class="pg-cta-link">
+              <a
+                href="/guides/conversion-drop-alerts"
+                class="pg-cta-link"
+                data-pg-cta="conversion-drop-guide"
+              >
                 Read how conversion-drop detection avoids repeat-user false alarms
               </a>
             </div>
@@ -2983,6 +2987,18 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
         });
       });
     }
+
+    document.querySelectorAll(".pg-cta a").forEach((link) => {
+      link.addEventListener("click", () => {
+        const href = link.getAttribute("href") ?? "";
+        window.posthog?.capture("playground_cta_clicked", {
+          target: link.dataset.pgCta ?? href,
+          href,
+          preset: pgState.preset,
+          injected: pgState.injected,
+        });
+      });
+    });
 
     renderPlayground();
     </script>

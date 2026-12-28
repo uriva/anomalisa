@@ -162,18 +162,18 @@ Deno.test("web/app.html auto-polls empty projects every 3s and cleans up timer o
 
 Deno.test("web/app.html supports Enter-key submission on email, code, and project-name inputs", async () => {
   const html = await readAppHtml();
-  const authModalBlock = extractSection(
+  const loginBlock = extractSection(
     html,
-    "const showAuthModal =",
-    "const timeAgo =",
+    "const renderLogin =",
+    "const renderProjectList =",
   );
-  assertStringIncludes(authModalBlock, 'id="email-form"');
-  assertStringIncludes(authModalBlock, 'id="code-form"');
+  assertStringIncludes(loginBlock, 'id="email-form"');
+  assertStringIncludes(loginBlock, 'id="code-form"');
   assert(
-    /addEventListener\(\s*"submit"/.test(authModalBlock),
-    "Expected submit event listener in auth modal",
+    /addEventListener\(\s*"submit"/.test(loginBlock),
+    "Expected submit event listener in inline login form",
   );
-  assertStringIncludes(authModalBlock, "e.preventDefault()");
+  assertStringIncludes(loginBlock, "e.preventDefault()");
 
   const listBlock = extractSection(
     html,
@@ -280,4 +280,86 @@ Deno.test("web/app.html waits for loadBillingStatus before pendingUpgrade and sk
     "const openBillingPortal =",
   );
   assertStringIncludes(checkoutFnBlock, "isProBillingStatus");
+});
+
+Deno.test("web/app.html deduplicates notifySignup and avoids firing User Signed Up on passive subscribeAuth reloads", async () => {
+  const html = await readAppHtml();
+  const subscribeBlock = extractSection(html, "db.subscribeAuth(", "</html>");
+  assert(subscribeBlock.length > 0, "Expected subscribeAuth block");
+  assertEquals(subscribeBlock.includes("notifySignup("), false);
+  assertEquals(subscribeBlock.includes('"User Signed Up"'), false);
+  assertStringIncludes(subscribeBlock, "window.posthog.identify");
+  assertStringIncludes(subscribeBlock, '"app_authenticated"');
+  assertStringIncludes(subscribeBlock, "notifiedSignupEmail = null");
+
+  const notifyBlock = extractSection(
+    html,
+    "const notifySignup =",
+    "db.subscribeAuth(",
+  );
+  assert(notifyBlock.length > 0, "Expected notifySignup block");
+  assertStringIncludes(notifyBlock, "notifiedSignupEmail");
+  assertStringIncludes(notifyBlock, '"/notify-signup"');
+  assertStringIncludes(notifyBlock, '"User Signed Up"');
+
+  const loginBlock = extractSection(
+    html,
+    "const renderLogin =",
+    "const renderProjectList =",
+  );
+  assertEquals(loginBlock.split("notifySignup(").length - 1, 1);
+  assertStringIncludes(loginBlock, '"signed_in"');
+});
+
+Deno.test("web/app.html renders inline email sign-in form directly on /app without modal indirection", async () => {
+  const html = await readAppHtml();
+  const loginBlock = extractSection(
+    html,
+    "const renderLogin =",
+    "const renderProjectList =",
+  );
+  assert(loginBlock.length > 0, "Expected renderLogin block");
+  assertEquals(html.includes("showAuthModal"), false);
+  assertEquals(loginBlock.includes('id="sign-in"'), false);
+  assertStringIncludes(loginBlock, 'id="email-form"');
+  assertStringIncludes(loginBlock, 'for="email"');
+  assertStringIncludes(loginBlock, 'id="email"');
+  assertStringIncludes(loginBlock, 'type="email"');
+  assertStringIncludes(loginBlock, 'id="send-code"');
+  assertStringIncludes(loginBlock, "Send sign-in code");
+  assertStringIncludes(loginBlock, 'id="code-section"');
+  assertStringIncludes(loginBlock, 'id="code-form"');
+  assertStringIncludes(loginBlock, 'for="code"');
+  assertStringIncludes(loginBlock, 'id="code"');
+  assertStringIncludes(loginBlock, 'inputmode="numeric"');
+  assertStringIncludes(loginBlock, 'autocomplete="one-time-code"');
+  assertStringIncludes(loginBlock, 'id="verify-code"');
+  assertStringIncludes(loginBlock, '"magic_code_requested"');
+  assertStringIncludes(loginBlock, '"signed_in"');
+});
+
+Deno.test("web/app.html prioritizes Create your first project above Billing when user has 0 projects", async () => {
+  const html = await readAppHtml();
+  const listBlock = extractSection(
+    html,
+    "const renderProjectList =",
+    "const renderProjectDetail =",
+  );
+  assert(listBlock.length > 0, "Expected renderProjectList block");
+
+  const createIdx = listBlock.indexOf('id="create-project-section"');
+  const projectsIdx = listBlock.indexOf('id="projects-list"');
+  const billingIdx = listBlock.indexOf('id="billing-card-container"');
+
+  assert(createIdx !== -1, "Expected create-project-section");
+  assert(projectsIdx !== -1, "Expected projects-list");
+  assert(billingIdx !== -1, "Expected billing-card-container");
+  assert(
+    createIdx < projectsIdx && projectsIdx < billingIdx,
+    "Expected Create project at top, Projects list next, and Billing card below",
+  );
+  assertStringIncludes(listBlock, "Create your first project");
+  assertStringIncludes(listBlock, "Create project");
+  assertStringIncludes(listBlock, "renderBillingCard()");
+  assertStringIncludes(listBlock, "loadBillingStatus()");
 });

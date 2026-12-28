@@ -182,6 +182,10 @@
       line-height: 1.65;
       margin-bottom: 0.75rem;
     }
+    .code-block-wrap {
+      position: relative;
+      margin-bottom: 1.5rem;
+    }
     .code-block {
       background: #111;
       border: 1px solid #1a1a1a;
@@ -192,7 +196,43 @@
       font-size: 0.82rem;
       line-height: 1.65;
       color: #c8d3e0;
-      margin-bottom: 1.5rem;
+      margin: 0 0 1.5rem;
+      white-space: pre;
+    }
+    .code-block code {
+      font-family: inherit;
+      font-size: inherit;
+    }
+    .code-block-wrap .code-block {
+      margin-bottom: 0;
+      padding-right: 4.75rem;
+    }
+    .btn-copy-code {
+      position: absolute;
+      top: 0.65rem;
+      right: 0.65rem;
+      background: #1a1a1a;
+      color: #b4b4bd;
+      border: 1px solid #2c2c30;
+      border-radius: 5px;
+      padding: 0.25rem 0.6rem;
+      font-size: 0.75rem;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .btn-copy-code:hover {
+      background: #242428;
+      color: #fff;
+      border-color: #3f3f46;
+    }
+    .btn-copy-code:focus-visible {
+      outline: 2px solid #7eb8ff;
+      outline-offset: 2px;
+    }
+    .btn-copy-code[data-copied="true"] {
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.45);
     }
     .code-block .kw {
       color: #c586c0;
@@ -288,29 +328,28 @@
         </p>
 
         <h2>Install</h2>
-      <div class="code-block" tabindex="0">npm i anomalisa</div>
+      <pre class="code-block" tabindex="0"><code>npm i anomalisa</code></pre>
       <p>Or with Deno:</p>
-      <div class="code-block" tabindex="0">deno add npm:anomalisa</div>
+      <pre class="code-block" tabindex="0"><code>deno add npm:anomalisa</code></pre>
       <p>Then import in Node, Deno, Bun, or browsers:</p>
-      <div class="code-block" tabindex="0">
-        <span class="kw">import</span> { <span class="fn">sendEvent</span>,
-        <span class="fn">getAnomalies</span>,
-        <span class="fn">getEventCounts</span>,
-        <span class="fn">captureClientErrors</span>,
-        <span class="fn">verifyWebhookSignature</span> } <span class="kw">from</span>
-        <span class="str">"anomalisa"</span>;
-      </div>
+      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> {
+  <span class="fn">sendEvent</span>,
+  <span class="fn">getAnomalies</span>,
+  <span class="fn">getEventCounts</span>,
+  <span class="fn">captureClientErrors</span>,
+  <span class="fn">verifyWebhookSignature</span>,
+} <span class="kw">from</span> <span class="str">"anomalisa"</span>;</code></pre>
 
       <h2>sendEvent</h2>
       <p>
         Records an event. The server builds a statistical model from your events
         and emails you when something looks anomalous.
       </p>
-      <div class="code-block" tabindex="0">
-        <span class="kw">await</span> <span class="fn">sendEvent</span>({ token:
-        <span class="str">"your-project-token"</span>, userId: <span class="str"
-        >"user-123"</span>, eventName: <span class="str">"purchase"</span>, });
-      </div>
+      <pre class="code-block" tabindex="0"><code><span class="kw">await</span> <span class="fn">sendEvent</span>({
+  token: <span class="str">"your-project-token"</span>,
+  userId: <span class="str">"user-123"</span>,
+  eventName: <span class="str">"purchase"</span>,
+});</code></pre>
       <table class="field-table">
         <tr>
           <th>Field</th>
@@ -355,12 +394,9 @@
         Fetches all detected anomalies for a project. Anomalies are kept for 30
         days.
       </p>
-      <div class="code-block" tabindex="0">
-        <span class="kw">const</span> { anomalies } = <span class="kw"
-        >await</span> <span class="fn">getAnomalies</span>({ token: <span
-          class="str"
-        >"your-project-token"</span> });
-      </div>
+      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { anomalies } = <span class="kw">await</span> <span class="fn">getAnomalies</span>({
+  token: <span class="str">"your-project-token"</span>,
+});</code></pre>
       <table class="field-table">
         <tr>
           <th>Field</th>
@@ -441,12 +477,9 @@
       <p>
         Fetches hourly event count buckets per event name for a project.
       </p>
-      <div class="code-block" tabindex="0">
-        <span class="kw">const</span> { events } = <span class="kw"
-        >await</span> <span class="fn">getEventCounts</span>({ token: <span
-          class="str"
-        >"your-project-token"</span> });
-      </div>
+      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { events } = <span class="kw">await</span> <span class="fn">getEventCounts</span>({
+  token: <span class="str">"your-project-token"</span>,
+});</code></pre>
       <table class="field-table">
         <tr>
           <th>Field</th>
@@ -479,10 +512,7 @@
         bounded queue (10 pending events) and network failures are swallowed so
         they never leak unhandled rejections into the host page.
       </p>
-      <div class="code-block" tabindex="0">
-        <span class="fn">captureClientErrors</span>({ token: <span class="str"
-        >"your-project-token"</span> });
-      </div>
+      <pre class="code-block" tabindex="0"><code><span class="fn">captureClientErrors</span>({ token: <span class="str">"your-project-token"</span> });</code></pre>
       <table class="field-table">
         <tr>
           <th>Field</th>
@@ -518,7 +548,7 @@
         computed over <code>`${timestamp}.${rawBody}`</code>. Failed deliveries
         retry on 5xx and network errors; 4xx responses fail immediately.
       </p>
-      <div class="code-block" tabindex="0">{
+      <pre class="code-block" tabindex="0"><code>{
   <span class="str">"projectId"</span>: <span class="str">"abc-123"</span>,
   <span class="str">"eventName"</span>: <span class="str">"purchase"</span>,
   <span class="str">"bucket"</span>: <span class="str">"2026-02-23T14"</span>,
@@ -527,32 +557,29 @@
   <span class="str">"zScore"</span>: <span class="num">4.21</span>,
   <span class="str">"metric"</span>: <span class="str">"totalCount"</span>,
   <span class="str">"detectedAt"</span>: <span class="str">"2026-02-23T15:00:01.234Z"</span>
-}</div>
+}</code></pre>
       <p>
         Verify signatures in any runtime with Web Crypto using
         <code>verifyWebhookSignature</code>:
       </p>
-      <div class="code-block" tabindex="0">
-        <span class="kw">const</span> valid = <span class="kw">await</span>
-        <span class="fn">verifyWebhookSignature</span>({<br />
-        &nbsp;&nbsp;payload: rawBody,<br />
-        &nbsp;&nbsp;signature: req.headers.get(<span class="str">"x-anomalisa-signature"</span>) ?? <span class="str">""</span>,<br />
-        &nbsp;&nbsp;secret: webhookSecret,<br />
-        });
-      </div>
+      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> valid = <span class="kw">await</span> <span class="fn">verifyWebhookSignature</span>({
+  payload: rawBody,
+  signature: req.headers.get(<span class="str">"x-anomalisa-signature"</span>) ?? <span class="str">""</span>,
+  secret: webhookSecret,
+});</code></pre>
 
       <h2>Framework examples</h2>
       <p><strong style="color: #ccc">Cloudflare Workers</strong></p>
-      <div class="code-block" tabindex="0"><span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">export default</span> {
   <span class="kw">async</span> <span class="fn">fetch</span>(req, env, ctx) {
     ctx.waitUntil(<span class="fn">sendEvent</span>({ token: env.ANOMALISA_TOKEN, eventName: <span class="str">"request"</span> }));
     <span class="kw">return new</span> Response(<span class="str">"ok"</span>);
   },
-};</div>
+};</code></pre>
       <p><strong style="color: #ccc">Next.js App Router</strong></p>
-      <div class="code-block" tabindex="0"><span class="kw">import</span> { <span class="fn">sendEvent</span>, <span class="fn">verifyWebhookSignature</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> { <span class="fn">sendEvent</span>, <span class="fn">verifyWebhookSignature</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">export async function</span> <span class="fn">POST</span>(req: Request) {
   <span class="kw">const</span> payload = <span class="kw">await</span> req.text();
@@ -564,37 +591,34 @@
   <span class="kw">if</span> (!valid) <span class="kw">return new</span> Response(<span class="str">"unauthorized"</span>, { status: <span class="num">401</span> });
   <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: process.env.ANOMALISA_TOKEN ?? <span class="str">""</span>, eventName: <span class="str">"webhook_received"</span> });
   <span class="kw">return</span> Response.json({ ok: <span class="kw">true</span> });
-}</div>
+}</code></pre>
       <p><strong style="color: #ccc">Hono</strong></p>
-      <div class="code-block" tabindex="0"><span class="kw">import</span> { Hono } <span class="kw">from</span> <span class="str">"hono"</span>;
+      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> { Hono } <span class="kw">from</span> <span class="str">"hono"</span>;
 <span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">const</span> app = <span class="kw">new</span> Hono();
 app.post(<span class="str">"/signup"</span>, <span class="kw">async</span> (c) =&gt; {
   <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: c.env.ANOMALISA_TOKEN, userId: <span class="str">"user-123"</span>, eventName: <span class="str">"signup"</span> });
   <span class="kw">return</span> c.json({ ok: <span class="kw">true</span> });
-});</div>
+});</code></pre>
       <p><strong style="color: #ccc">Express</strong></p>
-      <div class="code-block" tabindex="0"><span class="kw">import</span> express <span class="kw">from</span> <span class="str">"express"</span>;
+      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> express <span class="kw">from</span> <span class="str">"express"</span>;
 <span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">const</span> app = express();
 app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_req, res) =&gt; {
   <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: process.env.ANOMALISA_TOKEN ?? <span class="str">""</span>, eventName: <span class="str">"purchase"</span> });
   res.json({ ok: <span class="kw">true</span> });
-});</div>
+});</code></pre>
 
       <h2>Raw HTTP (curl)</h2>
       <p>
         You can call the HTTP endpoint directly from any language or shell
         without installing an SDK:
       </p>
-      <div class="code-block" tabindex="0">
-        curl -X POST https://anomalisa.uriv.me \<br />
-        &nbsp;&nbsp;-H <span class="str">"Content-Type: application/json"</span>
-        \<br />
-        &nbsp;&nbsp;-d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'</span>
-      </div>
+      <pre class="code-block" tabindex="0"><code>curl -X POST https://anomalisa.uriv.me \
+  -H <span class="str">"Content-Type: application/json"</span> \
+  -d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'</span></code></pre>
 
       <h2>How detection works</h2>
       <p>
@@ -660,8 +684,7 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
         Clone the repository, configure <code>.env</code> with your database,
         auth, email, and billing credentials, and run the server with Deno:
       </p>
-      <div class="code-block" tabindex="0">
-<span class="comment"># Required</span>
+      <pre class="code-block" tabindex="0"><code><span class="comment"># Required</span>
 TURSO_DATABASE_URL=your-turso-database-url
 TURSO_AUTH_TOKEN=your-turso-auth-token
 INSTANTDB_APP_ID=your-instantdb-app-id
@@ -676,7 +699,7 @@ STRIPE_PRO_PRICE_ID=your-stripe-pro-price-id
 
 <span class="comment"># Optional (only for self-hosted InstantDB; omit to use InstantDB Cloud)</span>
 INSTANTDB_API_URI=https://api.instantdb.example.com
-INSTANTDB_WEBSOCKET_URI=wss://api.instantdb.example.com/runtime/session</div>
+INSTANTDB_WEBSOCKET_URI=wss://api.instantdb.example.com/runtime/session</code></pre>
       <p>
         Leave <code>INSTANTDB_API_URI</code> unset to use standard InstantDB
         Cloud. When <code>INSTANTDB_API_URI</code> is set,
@@ -688,10 +711,9 @@ INSTANTDB_WEBSOCKET_URI=wss://api.instantdb.example.com/runtime/session</div>
       <p>
         Push the InstantDB schema and permissions, then start the server:
       </p>
-      <div class="code-block" tabindex="0">
-npx instant-cli push schema --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
+      <pre class="code-block" tabindex="0"><code>npx instant-cli push schema --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
 npx instant-cli push perms --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
-deno run --allow-net --allow-env --allow-read src/server.ts</div>
+deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
 
       <h2>Framework &amp; use-case guides</h2>
       <p>
@@ -760,6 +782,55 @@ deno run --allow-net --allow-env --allow-read src/server.ts</div>
 
     window.addEventListener("unhandledrejection", (event) => {
       captureClientError(event.reason, { type: "unhandled_rejection" });
+    });
+
+    const nearestHeadingText = (el) => {
+      let node = el.previousElementSibling;
+      while (node) {
+        if (node.tagName === "H2") return node.textContent.trim();
+        node = node.previousElementSibling;
+      }
+      return "";
+    };
+
+    document.querySelectorAll("pre.code-block").forEach((pre, index) => {
+      const section = nearestHeadingText(pre);
+      const wrap = document.createElement("div");
+      wrap.className = "code-block-wrap";
+      pre.parentNode.insertBefore(wrap, pre);
+      wrap.appendChild(pre);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-copy-code";
+      btn.textContent = "Copy";
+      btn.setAttribute(
+        "aria-label",
+        section ? "Copy " + section + " code snippet" : "Copy code snippet",
+      );
+
+      btn.addEventListener("click", async () => {
+        const text = (pre.querySelector("code") || pre).textContent.trim();
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = "Copied";
+          btn.dataset.copied = "true";
+          window.posthog?.capture("docs_snippet_copied", { section, index });
+          clearTimeout(Number(btn.dataset.copyTimer || 0));
+          btn.dataset.copyTimer = String(
+            setTimeout(() => {
+              if (btn.isConnected) {
+                btn.textContent = "Copy";
+                delete btn.dataset.copied;
+              }
+            }, 1500),
+          );
+        } catch (err) {
+          captureClientError(err, { action: "copy_docs_snippet" });
+        }
+      });
+
+      wrap.appendChild(btn);
     });
     </script>
   </body>

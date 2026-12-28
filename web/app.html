@@ -217,38 +217,21 @@
     .btn-back:hover {
       color: #ccc;
     }
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.7);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 100;
-    }
-    .modal {
+    .auth-card,
+    .first-project-card {
       background: #141414;
       border: 1px solid #222;
-      border-radius: 12px;
-      padding: 2rem;
-      width: 100%;
-      max-width: 400px;
+      border-radius: 8px;
+      padding: 1.25rem;
     }
-    .modal h2 {
-      margin-bottom: 1.25rem;
+    .first-project-card {
+      border-color: #2c3e55;
     }
-    .modal .row {
-      margin-bottom: 0.75rem;
-    }
-    .modal-close {
-      background: none;
-      border: none;
-      color: #666;
-      font-size: 1.2rem;
-      cursor: pointer;
-      position: absolute;
-      top: 1rem;
-      right: 1rem;
+    .field-label {
+      display: block;
+      font-size: 0.82rem;
+      color: #aaa;
+      margin-bottom: 0.4rem;
     }
 
     .project-row {
@@ -697,85 +680,6 @@
       }
     };
 
-    const showAuthModal = () => {
-      const overlay = document.createElement("div");
-      overlay.className = "modal-overlay";
-      overlay.innerHTML = `
-      <div class="modal" style="position:relative">
-        <button class="modal-close" id="modal-close">&times;</button>
-        <h2>Sign in</h2>
-        <form class="row" id="email-form">
-          <input id="email" type="email" placeholder="you@example.com" />
-          <button class="btn-app" id="send-code" type="submit">Send code</button>
-        </form>
-        <div id="code-section" style="display:none">
-          <form class="row" id="code-form" style="margin-top:0.75rem">
-            <input id="code" type="text" placeholder="Enter code" />
-            <button class="btn-app" id="verify-code" type="submit">Verify</button>
-          </form>
-        </div>
-        <p class="muted" id="login-msg" style="margin-top:0.75rem"></p>
-      </div>
-    `;
-      document.body.appendChild(overlay);
-
-      let sentEmail = "";
-
-      document.getElementById("modal-close").addEventListener(
-        "click",
-        () => overlay.remove(),
-      );
-      overlay.addEventListener("click", (e) => {
-        if (e.target === overlay) overlay.remove();
-      });
-
-      document.getElementById("email-form").addEventListener(
-        "submit",
-        async (e) => {
-          e.preventDefault();
-          const email = document.getElementById("email").value.trim();
-          if (!email) return;
-          sentEmail = email;
-          try {
-            if (window.posthog) {
-              window.posthog.capture("magic_code_requested", { email });
-            }
-            await db.auth.sendMagicCode({ email });
-            document.getElementById("code-section").style.display = "block";
-            document.getElementById("login-msg").textContent = "Code sent to " +
-              email;
-          } catch (e) {
-            captureClientError(e, { action: "send_magic_code" });
-            document.getElementById("login-msg").textContent = e.message;
-          }
-        },
-      );
-
-      document.getElementById("code-form").addEventListener(
-        "submit",
-        async (e) => {
-          e.preventDefault();
-          const code = document.getElementById("code").value.trim();
-          if (!code) return;
-          try {
-            await db.auth.signInWithMagicCode({
-              email: sentEmail,
-              code,
-            });
-            if (window.posthog) {
-              window.posthog.identify(sentEmail, { email: sentEmail });
-              window.posthog.capture("signed_in", { email: sentEmail });
-            }
-            notifySignup(sentEmail);
-            overlay.remove();
-          } catch (e) {
-            captureClientError(e, { action: "verify_magic_code" });
-            document.getElementById("login-msg").textContent = e.message;
-          }
-        },
-      );
-    };
-
     const timeAgo = (iso) => {
       const ms = Date.now() - new Date(iso + ":00:00Z").getTime();
       const mins = Math.floor(ms / 60000);
@@ -848,6 +752,7 @@
 
     let currentUser = null;
     let authenticatedCaptured = false;
+    let notifiedSignupEmail = null;
     let selectedProjectId = null;
     let projects = [];
     let eventCountsCache = {};
@@ -931,7 +836,7 @@
     const startProCheckout = async (btn) => {
       if (!currentUser?.refresh_token) {
         pendingUpgrade = true;
-        showAuthModal();
+        renderLogin();
         return;
       }
       if (isProBillingStatus(billingStatus)) {
@@ -1088,23 +993,119 @@
         <div class="header">
           <h1><a href="/">anomalisa</a></h1>
         </div>
-        <p class="muted" style="margin-bottom:1.5rem">${
+        <div class="auth-card">
+          <h2 style="margin-bottom:0.4rem">Sign in</h2>
+          <p class="muted" style="margin-bottom:1.25rem">${
         pendingUpgrade
           ? "Sign in to upgrade your account to Anomalisa Pro ($15/mo)."
-          : "Sign in to manage your projects."
+          : "Enter your email to receive a 6-digit sign-in code. No password required."
       }</p>
-        <button class="btn-app" id="sign-in">Sign in</button>
+          <div id="email-step">
+            <form id="email-form">
+              <label class="field-label" for="email">Email address</label>
+              <div class="row">
+                <input id="email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" />
+                <button class="btn-app" id="send-code" type="submit" style="white-space:nowrap">Send sign-in code</button>
+              </div>
+            </form>
+          </div>
+          <div id="code-section" style="display:none">
+            <form id="code-form">
+              <label class="field-label" for="code">6-digit sign-in code</label>
+              <div class="row">
+                <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required placeholder="123456" />
+                <button class="btn-app" id="verify-code" type="submit">Verify</button>
+              </div>
+            </form>
+            <div style="margin-top:0.5rem">
+              <button class="btn-back" id="change-email" type="button">Use a different email</button>
+            </div>
+          </div>
+          <p class="muted" id="login-msg" role="status" aria-live="polite" style="margin-top:0.75rem"></p>
+        </div>
         <div style="margin-top:2rem;display:flex;gap:1rem;font-size:0.8rem">
           <a href="/privacy" style="color:#666">Privacy</a>
           <a href="/terms" style="color:#666">Terms</a>
         </div>
       </div>
     `);
-      document.getElementById("sign-in").addEventListener(
-        "click",
-        showAuthModal,
+
+      let sentEmail = "";
+      const emailStep = document.getElementById("email-step");
+      const codeSection = document.getElementById("code-section");
+      const emailInput = document.getElementById("email");
+      const codeInput = document.getElementById("code");
+      const sendBtn = document.getElementById("send-code");
+      const verifyBtn = document.getElementById("verify-code");
+      const msgEl = document.getElementById("login-msg");
+
+      emailInput.focus();
+
+      document.getElementById("email-form").addEventListener(
+        "submit",
+        async (e) => {
+          e.preventDefault();
+          const email = emailInput.value.trim();
+          if (!email) return;
+          sendBtn.disabled = true;
+          sendBtn.textContent = "Sending...";
+          msgEl.textContent = "";
+          try {
+            if (window.posthog) {
+              window.posthog.capture("magic_code_requested", { email });
+            }
+            await db.auth.sendMagicCode({ email });
+            sentEmail = email;
+            emailStep.style.display = "none";
+            codeSection.style.display = "block";
+            msgEl.textContent = "Code sent to " + email;
+            codeInput.focus();
+          } catch (e) {
+            captureClientError(e, { action: "send_magic_code" });
+            msgEl.textContent = e.message;
+            sendBtn.disabled = false;
+            sendBtn.textContent = "Send sign-in code";
+          }
+        },
       );
-      if (pendingUpgrade) showAuthModal();
+
+      document.getElementById("change-email").addEventListener("click", () => {
+        codeSection.style.display = "none";
+        emailStep.style.display = "block";
+        codeInput.value = "";
+        msgEl.textContent = "";
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Send sign-in code";
+        emailInput.focus();
+      });
+
+      document.getElementById("code-form").addEventListener(
+        "submit",
+        async (e) => {
+          e.preventDefault();
+          const code = codeInput.value.trim();
+          if (!code) return;
+          verifyBtn.disabled = true;
+          verifyBtn.textContent = "Verifying...";
+          msgEl.textContent = "";
+          try {
+            await db.auth.signInWithMagicCode({
+              email: sentEmail,
+              code,
+            });
+            if (window.posthog) {
+              window.posthog.identify(sentEmail, { email: sentEmail });
+              window.posthog.capture("signed_in", { email: sentEmail });
+            }
+            notifySignup(sentEmail);
+          } catch (e) {
+            captureClientError(e, { action: "verify_magic_code" });
+            msgEl.textContent = e.message;
+            verifyBtn.disabled = false;
+            verifyBtn.textContent = "Verify";
+          }
+        },
+      );
     };
 
     const renderProjectList = () => {
@@ -1121,10 +1122,9 @@
         </div>
         <p class="muted" style="margin-bottom:1rem">${escapeHtml(currentUser.email)}</p>
 
-        <div id="billing-card-container"></div>
-
-        <div class="section">
-          <h2>Create project</h2>
+        <div class="section" id="create-project-section">
+          <h2 id="create-project-heading">Create your first project</h2>
+          <p class="muted" id="create-project-subtitle" style="margin-bottom:0.75rem">Create a project to get an API token and send your first event.</p>
           <form class="row" id="create-project-form">
             <input id="project-name" placeholder="Project name" />
             <button class="btn-app" id="create-project" type="submit">Create</button>
@@ -1132,12 +1132,41 @@
           <p class="muted" id="create-msg"></p>
         </div>
 
-        <div class="section">
+        <div class="section" id="projects-section">
           <h2>Projects</h2>
           <div id="projects-list"><p class="muted">Loading...</p></div>
         </div>
+
+        <div id="billing-card-container"></div>
       </div>
     `);
+
+      const syncCreateProjectPrompt = (hasProjects, loaded) => {
+        const sectionEl = document.getElementById("create-project-section");
+        const headingEl = document.getElementById("create-project-heading");
+        const subtitleEl = document.getElementById("create-project-subtitle");
+        const projectsSectionEl = document.getElementById("projects-section");
+        if (sectionEl) {
+          sectionEl.className = hasProjects
+            ? "section"
+            : "section first-project-card";
+        }
+        if (headingEl) {
+          headingEl.textContent = hasProjects
+            ? "Create project"
+            : "Create your first project";
+        }
+        if (subtitleEl) {
+          subtitleEl.style.display = hasProjects ? "none" : "";
+        }
+        if (projectsSectionEl) {
+          projectsSectionEl.style.display = loaded && !hasProjects
+            ? "none"
+            : "";
+        }
+      };
+
+      syncCreateProjectPrompt(projects.length > 0, false);
 
       document.getElementById("logout").addEventListener(
         "click",
@@ -1146,6 +1175,7 @@
           stopEventPolling();
           if (window.posthog) window.posthog.reset();
           authenticatedCaptured = false;
+          notifiedSignupEmail = null;
           billingStatus = null;
           billingStatusPromise = null;
           db.auth.signOut();
@@ -1199,6 +1229,7 @@
         }
         projects = resp.data?.projects ?? [];
         if (!listEl || selectedProjectId) return;
+        syncCreateProjectPrompt(projects.length > 0, true);
         if (projects.length === 0) {
           listEl.innerHTML = "<p class='muted'>No projects yet.</p>";
           return;
@@ -1990,31 +2021,31 @@
     );
 
     const notifySignup = (email) => {
-      if (!email) return;
+      const trimmed = email?.trim();
+      const normalized = trimmed?.toLowerCase();
+      if (!normalized || notifiedSignupEmail === normalized) return;
+      notifiedSignupEmail = normalized;
       fetch("/notify-signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: trimmed }),
       }).catch((err) => {
         captureClientError(err, { action: "notify_signup" });
       });
       if (window.posthog) {
-        window.posthog.identify(email, { email });
-        window.posthog.capture("User Signed Up", { email });
+        window.posthog.identify(trimmed, { email: trimmed });
+        window.posthog.capture("User Signed Up", { email: trimmed });
       }
     };
 
     db.subscribeAuth(async (auth) => {
       currentUser = auth.user;
       if (auth.user) {
-        if (auth.user.email) {
-          if (window.posthog) {
-            window.posthog.identify(auth.user.email, {
-              email: auth.user.email,
-              id: auth.user.id,
-            });
-          }
-          notifySignup(auth.user.email);
+        if (auth.user.email && window.posthog) {
+          window.posthog.identify(auth.user.email, {
+            email: auth.user.email,
+            id: auth.user.id,
+          });
         }
         if (!authenticatedCaptured) {
           authenticatedCaptured = true;
@@ -2071,6 +2102,7 @@
           window.posthog.reset();
         }
         authenticatedCaptured = false;
+        notifiedSignupEmail = null;
         billingStatus = null;
         billingStatusPromise = null;
         selectedProjectId = null;

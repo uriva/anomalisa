@@ -99,3 +99,29 @@ Deno.test("web/docs.html includes a semantic h1, sequential headings, and top na
   assertStringIncludes(navMatch[1], 'href="/guides"');
   assertStringIncludes(navMatch[1], 'href="/app"');
 });
+
+Deno.test("web/docs.html renders semantic pre code blocks with accessible Copy buttons and PostHog capture", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  const preBlocks = Array.from(
+    html.matchAll(/<pre\s+class="code-block"[^>]*>([\s\S]*?)<\/pre>/g),
+  );
+  assert(
+    preBlocks.length >= 16,
+    `Expected at least 16 <pre class="code-block"> blocks, found ${preBlocks.length}`,
+  );
+  assertFalse(
+    html.includes('<div class="code-block"'),
+    "Expected all code blocks to use semantic <pre> instead of <div>",
+  );
+  preBlocks.forEach((match) =>
+    assertFalse(
+      match[1].includes("&nbsp;"),
+      "Expected <pre> code blocks to use plain spaces instead of &nbsp;",
+    )
+  );
+  assertStringIncludes(html, "navigator.clipboard.writeText");
+  assertStringIncludes(html, '"Copied"');
+  assertStringIncludes(html, "docs_snippet_copied");
+  assertStringIncludes(html, "aria-label");
+  assertStringIncludes(html, 'btn.type = "button"');
+});

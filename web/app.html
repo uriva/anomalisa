@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
     <title>anomalisa</title>
     <link rel="canonical" href="https://anomalisa.uriv.me/app" />
     <script>
@@ -151,9 +152,11 @@
       gap: 0.5rem;
       align-items: center;
       margin-bottom: 0.5rem;
+      flex-wrap: wrap;
     }
     .row input {
-      flex: 1;
+      flex: 1 1 200px;
+      min-width: 0;
     }
     .section {
       margin-bottom: 2rem;
@@ -217,6 +220,14 @@
     .btn-back:hover {
       color: #ccc;
     }
+    .header-nav-link {
+      color: #888;
+      font-size: 0.85rem;
+    }
+    .header-nav-link:hover {
+      color: #ccc;
+      text-decoration: none;
+    }
     .auth-card,
     .first-project-card {
       background: #141414;
@@ -238,10 +249,33 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
     }
     .project-meta {
       font-size: 0.78rem;
-      color: #555;
+      color: #888;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+    .project-open-badge {
+      color: #7eb8ff;
+      background: rgba(126, 184, 255, 0.1);
+      border: 1px solid rgba(126, 184, 255, 0.25);
+      padding: 0.12rem 0.45rem;
+      border-radius: 4px;
+      font-size: 0.74rem;
+      font-weight: 500;
+    }
+    .project-action {
+      color: #7eb8ff;
+      font-weight: 500;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
     }
 
     .chart-container {
@@ -1017,7 +1051,8 @@
                 <button class="btn-app" id="verify-code" type="submit">Verify</button>
               </div>
             </form>
-            <div style="margin-top:0.5rem">
+            <div style="margin-top:0.5rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:center">
+              <button class="btn-back" id="resend-code" type="button">Resend code</button>
               <button class="btn-back" id="change-email" type="button">Use a different email</button>
             </div>
           </div>
@@ -1036,37 +1071,58 @@
       const emailInput = document.getElementById("email");
       const codeInput = document.getElementById("code");
       const sendBtn = document.getElementById("send-code");
+      const resendBtn = document.getElementById("resend-code");
       const verifyBtn = document.getElementById("verify-code");
       const msgEl = document.getElementById("login-msg");
 
       emailInput.focus();
 
+      const requestMagicCode = async (email, triggerBtn, idleLabel, isResend) => {
+        if (!email) return;
+        triggerBtn.disabled = true;
+        triggerBtn.textContent = isResend ? "Resending..." : "Sending...";
+        msgEl.textContent = "";
+        try {
+          if (window.posthog) {
+            window.posthog.capture(
+              isResend ? "magic_code_resent" : "magic_code_requested",
+              { email },
+            );
+          }
+          await db.auth.sendMagicCode({ email });
+          sentEmail = email;
+          emailStep.style.display = "none";
+          codeSection.style.display = "block";
+          msgEl.textContent = isResend
+            ? "New code sent to " + email
+            : "Code sent to " + email;
+          codeInput.focus();
+        } catch (e) {
+          captureClientError(e, {
+            action: isResend ? "resend_magic_code" : "send_magic_code",
+          });
+          msgEl.textContent = e.message;
+        } finally {
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = idleLabel;
+        }
+      };
+
       document.getElementById("email-form").addEventListener(
         "submit",
         async (e) => {
           e.preventDefault();
-          const email = emailInput.value.trim();
-          if (!email) return;
-          sendBtn.disabled = true;
-          sendBtn.textContent = "Sending...";
-          msgEl.textContent = "";
-          try {
-            if (window.posthog) {
-              window.posthog.capture("magic_code_requested", { email });
-            }
-            await db.auth.sendMagicCode({ email });
-            sentEmail = email;
-            emailStep.style.display = "none";
-            codeSection.style.display = "block";
-            msgEl.textContent = "Code sent to " + email;
-            codeInput.focus();
-          } catch (e) {
-            captureClientError(e, { action: "send_magic_code" });
-            msgEl.textContent = e.message;
-            sendBtn.disabled = false;
-            sendBtn.textContent = "Send sign-in code";
-          }
+          await requestMagicCode(
+            emailInput.value.trim(),
+            sendBtn,
+            "Send sign-in code",
+            false,
+          );
         },
+      );
+
+      resendBtn.addEventListener("click", () =>
+        requestMagicCode(sentEmail, resendBtn, "Resend code", true)
       );
 
       document.getElementById("change-email").addEventListener("click", () => {
@@ -1113,10 +1169,11 @@
       stopEventPolling();
       render(`
       <div class="app-container">
-        <div class="header">
+        <div class="header" style="flex-wrap:wrap;gap:0.5rem">
           <h1><a href="/">anomalisa</a></h1>
-          <div style="display:flex;gap:0.5rem">
+          <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
             <a href="/docs" class="btn-secondary" style="text-decoration:none;text-align:center">Docs</a>
+            <a href="/guides" class="btn-secondary" style="text-decoration:none;text-align:center">Guides</a>
             <button class="btn-secondary" id="logout">Sign out</button>
           </div>
         </div>
@@ -1163,6 +1220,17 @@
           projectsSectionEl.style.display = loaded && !hasProjects
             ? "none"
             : "";
+        }
+        if (
+          sectionEl &&
+          projectsSectionEl &&
+          sectionEl.parentNode === projectsSectionEl.parentNode
+        ) {
+          if (hasProjects) {
+            sectionEl.parentNode.insertBefore(projectsSectionEl, sectionEl);
+          } else {
+            sectionEl.parentNode.insertBefore(sectionEl, projectsSectionEl);
+          }
         }
       };
 
@@ -1237,24 +1305,32 @@
 
         listEl.innerHTML = projects
           .map((p) => `
-        <div class="card" data-id="${escapeHtml(p.id)}">
+        <div class="card" data-id="${escapeHtml(p.id)}" role="button" tabindex="0">
           <div class="project-row">
             <strong>${escapeHtml(p.name)}</strong>
-            <span class="project-meta" data-token="${escapeHtml(p.token)}">...</span>
+            <span class="project-meta" data-token="${escapeHtml(p.token)}"><span class="project-action">Open -&gt;</span></span>
           </div>
         </div>
       `).join("");
 
+        const openProjectCard = (card) => {
+          selectedProjectId = card.dataset.id;
+          if (window.posthog) {
+            window.posthog.capture("project_opened", {
+              projectId: selectedProjectId,
+            });
+          }
+          renderProjectDetail();
+        };
+
         listEl.querySelectorAll(".card[data-id]").forEach(
           (card) => {
-            card.addEventListener("click", () => {
-              selectedProjectId = card.dataset.id;
-              if (window.posthog) {
-                window.posthog.capture("project_opened", {
-                  projectId: selectedProjectId,
-                });
+            card.addEventListener("click", () => openProjectCard(card));
+            card.addEventListener("keydown", (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openProjectCard(card);
               }
-              renderProjectDetail();
             });
           },
         );
@@ -1274,9 +1350,9 @@
                 (s, n) => s + events[n].reduce((a, b) => a + b.count, 0),
                 0,
               );
-              meta.textContent = last
-                ? `${total} events \u00b7 last ${timeAgo(last)}`
-                : "no events yet";
+              meta.innerHTML = last
+                ? `${total} events \u00b7 last ${escapeHtml(timeAgo(last))} \u00b7 <span class="project-action">Open -&gt;</span>`
+                : `no events yet \u00b7 <span class="project-open-badge">Open setup -&gt;</span>`;
             },
           ).catch(() => {});
         });
@@ -1337,12 +1413,16 @@
       render(`
       <div class="app-container">
         <div class="header" style="flex-wrap:wrap;gap:0.5rem">
-          <button class="btn-back" id="back">\u2190 Projects</button>
+          <div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap">
+            <button class="btn-back" id="back">\u2190 Projects</button>
+            <a href="/docs" class="header-nav-link">Docs</a>
+            <a href="/guides" class="header-nav-link">Guides</a>
+          </div>
           <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
             <button class="btn-secondary" id="toggle-quickstart" type="button" aria-controls="quickstart-section" aria-expanded="${
         hasCachedEvents ? "false" : "true"
       }">${hasCachedEvents ? "Setup snippet" : "Hide setup"}</button>
-            <button class="btn-secondary" id="send-test-anomaly">Send Test Anomaly</button>
+            <button class="btn-secondary" id="send-test-anomaly" type="button" title="Sends a sample alert email without recording an event" aria-label="Send Test Anomaly Email (sends a sample alert email without recording an event)">Send Test Anomaly Email</button>
             <button class="btn-danger" id="delete-project">Delete</button>
           </div>
         </div>
@@ -1357,8 +1437,8 @@
         <p class="muted" id="test-anomaly-msg" style="margin-bottom:1.5rem"></p>
         <div class="banner" id="first-event-banner" style="display:none"></div>
         <div class="quickstart-callout" id="test-only-callout" style="display:none">
-          <span>Only your test event has been recorded so far. Ready to wire up your app?</span>
-          <button class="btn-app" id="open-setup-from-callout" type="button" style="padding:0.35rem 0.75rem;font-size:0.8rem">Open setup snippet</button>
+          <span>Only your test event has been recorded so far. Copy the SDK or curl snippet to wire up your real app:</span>
+          <button class="btn-app" id="open-setup-from-callout" type="button" aria-controls="quickstart-section" style="padding:0.35rem 0.75rem;font-size:0.8rem">Show setup snippets</button>
         </div>
 
         <div class="quickstart-card" id="quickstart-section"${
@@ -1386,7 +1466,7 @@
           <div class="quickstart-code-wrap">
             <pre class="quickstart-code" id="quickstart-code"></pre>
           </div>
-          <p class="quickstart-hint">Or click <strong>Send Test Anomaly</strong> above to preview an alert email right now.</p>
+          <p class="quickstart-hint">Or click <strong>Send Test Anomaly Email</strong> above to preview a sample alert email without recording an event.</p>
         </div>
 
         <details class="section settings-details" data-settings-section="webhook"${
@@ -1666,7 +1746,7 @@
         if (names.length === 0) {
           awaitingFirstEvent = true;
           chartsEl.innerHTML =
-            "<p class='muted'>No events recorded yet. Send events using the SDK to see activity here.</p>";
+            "<p class='muted'>No events recorded yet. Click <strong>Send a test event</strong> above or send an event with the SDK or curl to see activity here.</p>";
           if (!eventPollTimer) {
             eventPollTimer = setInterval(() => {
               if (!pollInFlight && selectedProjectId === project.id) {
@@ -1754,23 +1834,25 @@
             : "Total Count";
         const formatVal = (m, v) => m === "conversionDrop" ? `${v}%` : v;
         list.innerHTML = `
-        <table class="anomaly-table">
-          <tr><th>Type</th><th>Event</th><th>User</th><th>Bucket</th><th>Expected</th><th>Actual</th><th>Z</th><th>Detected</th></tr>
-          ${
+        <div class="table-wrap">
+          <table class="anomaly-table">
+            <tr><th>Type</th><th>Event</th><th>User</th><th>Bucket</th><th>Expected</th><th>Actual</th><th>Z</th><th>Detected</th></tr>
+            ${
           anomalies.map((a) => `
-            <tr>
-              <td>${metricLabel(a.metric)}</td>
-              <td>${escapeHtml(a.eventName)}</td>
-              <td>${escapeHtml(a.userId ?? "-")}</td>
-              <td>${escapeHtml(a.bucket)}</td>
-              <td>${escapeHtml(formatVal(a.metric, a.expected))}</td>
-              <td>${escapeHtml(formatVal(a.metric, a.actual))}</td>
-              <td>${escapeHtml(a.zScore)}</td>
-              <td>${escapeHtml(new Date(a.detectedAt).toLocaleString())}</td>
-            </tr>
-          `).join("")
+              <tr>
+                <td>${metricLabel(a.metric)}</td>
+                <td>${escapeHtml(a.eventName)}</td>
+                <td>${escapeHtml(a.userId ?? "-")}</td>
+                <td>${escapeHtml(a.bucket)}</td>
+                <td>${escapeHtml(formatVal(a.metric, a.expected))}</td>
+                <td>${escapeHtml(formatVal(a.metric, a.actual))}</td>
+                <td>${escapeHtml(a.zScore)}</td>
+                <td>${escapeHtml(new Date(a.detectedAt).toLocaleString())}</td>
+              </tr>
+            `).join("")
         }
-        </table>
+          </table>
+        </div>
       `;
       };
 

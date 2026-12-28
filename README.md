@@ -13,6 +13,10 @@ math says something is off.
 
 **Try it now at [anomalisa.uriv.me](https://anomalisa.uriv.me)**
 
+- **Get a free project token:** [anomalisa.uriv.me/app](https://anomalisa.uriv.me/app)
+- **Try the interactive simulator:** [anomalisa.uriv.me/#playground](https://anomalisa.uriv.me/#playground)
+- **TypeScript framework & use-case guides:** [anomalisa.uriv.me/guides](https://anomalisa.uriv.me/guides)
+
 This is also fully open source. Run it yourself, fork it, rip it apart.
 
 ## how it works
@@ -76,15 +80,24 @@ await sendEvent({
 });
 ```
 
-Get your token by signing up at [anomalisa.uriv.me](https://anomalisa.uriv.me),
+Get your token by signing up at [anomalisa.uriv.me/app](https://anomalisa.uriv.me/app),
 creating a project, and copying the token.
 
-Check detected anomalies:
+Or send an event directly over HTTP with `curl`:
+
+```bash
+curl -X POST https://anomalisa.uriv.me \
+  -H "Content-Type: application/json" \
+  -d '{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'
+```
+
+Check detected anomalies or hourly event counts:
 
 ```ts
-import { getAnomalies } from "anomalisa";
+import { getAnomalies, getEventCounts } from "anomalisa";
 
 const { anomalies } = await getAnomalies({ token: "your-project-token" });
+const { events } = await getEventCounts({ token: "your-project-token" });
 ```
 
 Each anomaly looks like:
@@ -141,13 +154,19 @@ See the full API, detection math, and signed webhook docs at
 Clone the repo and create a `.env`:
 
 ```
+# Required
 TURSO_DATABASE_URL=your-turso-database-url
 TURSO_AUTH_TOKEN=your-turso-auth-token
 INSTANTDB_APP_ID=your-instantdb-app-id
 INSTANTDB_ADMIN_TOKEN=your-instantdb-admin-token
 AGENTMAIL_API_KEY=your-agentmail-api-key
-# Optional: enables automatic GitHub issue triage via @uriv/chaff
 GEMINI_API_KEY=your-gemini-api-key
+STRIPE_SECRET_KEY=your-stripe-secret-key
+STRIPE_WEBHOOK_SECRET=your-stripe-webhook-secret
+
+# Optional (falls back to inline $15/mo recurring price)
+STRIPE_PRO_PRICE_ID=your-stripe-pro-price-id
+
 # Optional: only needed if you self-host InstantDB (omit to use InstantDB Cloud)
 INSTANTDB_API_URI=https://api.instantdb.example.com
 # Optional: defaults to ws(s)://<INSTANTDB_API_URI host>/runtime/session

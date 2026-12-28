@@ -7,11 +7,12 @@ import {
   cleanExpiredData,
   drainOutgoingAlerts,
   enqueueOutgoingAlerts,
+  type EventIncrement,
   getAnomalies,
   getEventCounts,
   getMaxUserCounts,
   recordAdminNotificationOnce,
-  recordEvent,
+  recordEvents,
 } from "./anomaly.ts";
 import {
   getInstantClientConfig,
@@ -103,94 +104,105 @@ const notifyAnomalies = async (
   );
 };
 
+const ingestProjectEvents = async (
+  token: string,
+  events: EventIncrement[],
+) => {
+  const project = await resolveProject(token);
+  const totalDelta = events.reduce((sum, e) => sum + (e.count ?? 1), 0);
+  const quota = await incrementAndCheckMonthlyQuota(
+    project.owner.id,
+    project.owner.email,
+    Date.now(),
+    totalDelta,
+  );
+  if (!quota.allowed) {
+    const shouldNotifyQuota = await recordAdminNotificationOnce(
+      `quota_exceeded:${project.owner.id}:${quota.monthBucket}`,
+    ).catch(() => false);
+    if (shouldNotifyQuota) {
+      await sendQuotaNotification({
+        to: project.owner.email,
+        plan: quota.plan,
+        limit: quota.limit,
+        reached: true,
+      }).catch(logError("send quota exceeded email"));
+    }
+    throw makeQuotaExceededError(quota.plan, quota.limit);
+  }
+  const warningThreshold = Math.floor(quota.limit * 0.8);
+  if (
+    quota.count - totalDelta < warningThreshold &&
+    quota.count >= warningThreshold
+  ) {
+    const shouldWarnQuota = await recordAdminNotificationOnce(
+      `quota_warning_80:${project.owner.id}:${quota.monthBucket}`,
+    ).catch(() => false);
+    if (shouldWarnQuota) {
+      await sendQuotaNotification({
+        to: project.owner.email,
+        plan: quota.plan,
+        limit: quota.limit,
+        reached: false,
+      }).catch(logError("send quota warning email"));
+    }
+  }
+  const anomalies = await recordEvents(project.id, events);
+  await notifyAnomalies(project.id, anomalies);
+
+  const first = events[0];
+  const isFirstEvent = await recordAdminNotificationOnce(
+    `first_event:${project.id}`,
+  ).catch(() => false);
+  if (isFirstEvent && first) {
+    await Promise.all([
+      sendAdminNotification({
+        subject:
+          `[Anomalisa] First event received: ${project.name} (${project.owner.email})`,
+        html:
+          `<p>Project <strong>${project.name}</strong> (${project.owner.email}) received its very first event: <code>${first.eventName}</code>.</p><p>Token: <code>${project.token}</code><br>User ID: <code>${
+            first.userId ?? "none"
+          }</code></p>`,
+        text:
+          `Project '${project.name}' (${project.owner.email}) received its very first event: '${first.eventName}'. Token: ${project.token}, User ID: ${
+            first.userId ?? "none"
+          }`,
+      }).catch(logError("send first event admin notification")),
+      captureServerEvent(project.owner.email, "first_event_received", {
+        projectId: project.id,
+        projectName: project.name,
+        eventName: first.eventName,
+        userId: first.userId,
+      }),
+    ]);
+  }
+
+  const isNewUser = await recordAdminNotificationOnce(
+    `signup:${project.owner.email.toLowerCase()}`,
+  ).catch(() => false);
+  if (isNewUser) {
+    await Promise.all([
+      sendAdminNotification({
+        subject: `[Anomalisa] New user signup: ${project.owner.email}`,
+        html:
+          `<p>New user active on Anomalisa: <strong>${project.owner.email}</strong>.</p>`,
+        text: `New user active on Anomalisa: ${project.owner.email}.`,
+      }).catch(logError("send signup admin notification")),
+      captureServerEvent(project.owner.email, "user_signup", {
+        email: project.owner.email,
+      }),
+    ]);
+  }
+
+  return {};
+};
+
 const endpoints: ApiImplementation<null, Api> = {
   authenticate: () => Promise.resolve(null),
   handlers: {
-    sendEvent: async ({ token, eventName, userId }) => {
-      const project = await resolveProject(token);
-      const quota = await incrementAndCheckMonthlyQuota(
-        project.owner.id,
-        project.owner.email,
-      );
-      if (!quota.allowed) {
-        const shouldNotifyQuota = await recordAdminNotificationOnce(
-          `quota_exceeded:${project.owner.id}:${quota.monthBucket}`,
-        ).catch(() => false);
-        if (shouldNotifyQuota) {
-          await sendQuotaNotification({
-            to: project.owner.email,
-            plan: quota.plan,
-            limit: quota.limit,
-            reached: true,
-          }).catch(logError("send quota exceeded email"));
-        }
-        throw makeQuotaExceededError(quota.plan, quota.limit);
-      }
-      if (quota.count === Math.floor(quota.limit * 0.8)) {
-        const shouldWarnQuota = await recordAdminNotificationOnce(
-          `quota_warning_80:${project.owner.id}:${quota.monthBucket}`,
-        ).catch(() => false);
-        if (shouldWarnQuota) {
-          await sendQuotaNotification({
-            to: project.owner.email,
-            plan: quota.plan,
-            limit: quota.limit,
-            reached: false,
-          }).catch(logError("send quota warning email"));
-        }
-      }
-      const anomalies = await recordEvent(
-        project.id,
-        eventName,
-        userId ?? undefined,
-      );
-      await notifyAnomalies(project.id, anomalies);
-
-      const isFirstEvent = await recordAdminNotificationOnce(
-        `first_event:${project.id}`,
-      ).catch(() => false);
-      if (isFirstEvent) {
-        await Promise.all([
-          sendAdminNotification({
-            subject:
-              `[Anomalisa] First event received: ${project.name} (${project.owner.email})`,
-            html:
-              `<p>Project <strong>${project.name}</strong> (${project.owner.email}) received its very first event: <code>${eventName}</code>.</p><p>Token: <code>${project.token}</code><br>User ID: <code>${
-                userId ?? "none"
-              }</code></p>`,
-            text:
-              `Project '${project.name}' (${project.owner.email}) received its very first event: '${eventName}'. Token: ${project.token}, User ID: ${
-                userId ?? "none"
-              }`,
-          }).catch(logError("send first event admin notification")),
-          captureServerEvent(project.owner.email, "first_event_received", {
-            projectId: project.id,
-            projectName: project.name,
-            eventName,
-            userId,
-          }),
-        ]);
-      }
-
-      const isNewUser = await recordAdminNotificationOnce(
-        `signup:${project.owner.email.toLowerCase()}`,
-      ).catch(() => false);
-      if (isNewUser) {
-        await Promise.all([
-          sendAdminNotification({
-            subject: `[Anomalisa] New user signup: ${project.owner.email}`,
-            html:
-              `<p>New user active on Anomalisa: <strong>${project.owner.email}</strong>.</p>`,
-            text: `New user active on Anomalisa: ${project.owner.email}.`,
-          }).catch(logError("send signup admin notification")),
-          captureServerEvent(project.owner.email, "user_signup", {
-            email: project.owner.email,
-          }),
-        ]);
-      }
-
-      return {};
-    },
+    sendEvent: ({ token, eventName, userId, count }) =>
+      ingestProjectEvents(token, [{ eventName, userId, count }]),
+    sendEvents: ({ token, events }) => ingestProjectEvents(token, events),
     getAnomalies: async ({ token }) => {
       const project = await resolveProject(token);
       return { anomalies: await getAnomalies(project.id) };

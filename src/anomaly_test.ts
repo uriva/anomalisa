@@ -15,13 +15,14 @@ import {
   drainOutgoingAlerts,
   emptyStats,
   enqueueOutgoingAlerts,
+  getMaxUserCounts,
   getTrendIndication,
   hoursBetween,
   recordAdminNotificationOnce,
   recordEvent,
+  recordEvents,
   shouldSuppress,
   stdDev,
-  updateMaxUserCount,
   updateStats,
   updateStatsWithZeros,
 } from "./anomaly.ts";
@@ -2361,38 +2362,51 @@ Deno.test("detectRollingDrop — does not false-alarm on 2h zero window when bas
 });
 
 Deno.test({
-  name: "updateMaxUserCount — skips write when count does not exceed stored max",
+  name: "getMaxUserCounts — computes per-bucket max directly from user_counts without writing max_user_counts",
   sanitizeResources: false,
   fn: async () => {
-    const projectId = "test-project-max-user-noop";
+    const projectId = "test-project-max-user-derived";
     const eventName = "click";
-    const bucket = "2026-01-01T00";
+    const turso = getTurso();
     const cleanup = () =>
-      getTurso().execute({
-        sql: "DELETE FROM max_user_counts WHERE project_id = ?;",
-        args: [projectId],
-      });
+      turso.batch([
+        { sql: "DELETE FROM counts WHERE project_id = ?;", args: [projectId] },
+        {
+          sql: "DELETE FROM user_counts WHERE project_id = ?;",
+          args: [projectId],
+        },
+        {
+          sql: "DELETE FROM max_user_counts WHERE project_id = ?;",
+          args: [projectId],
+        },
+        { sql: "DELETE FROM stats WHERE project_id = ?;", args: [projectId] },
+        {
+          sql: "DELETE FROM anomalies WHERE project_id = ?;",
+          args: [projectId],
+        },
+        {
+          sql: "DELETE FROM cooldowns WHERE project_id = ?;",
+          args: [projectId],
+        },
+      ], "write");
 
     await cleanup();
     try {
-      const first = await updateMaxUserCount(projectId, eventName, bucket, 3);
-      assertEquals(first.rowsAffected, 1);
+      await recordEvents(projectId, [
+        { eventName, userId: "u1", count: 3 },
+        { eventName, userId: "u2", count: 5 },
+        { eventName, userId: "u1", count: 1 },
+      ]);
 
-      const lower = await updateMaxUserCount(projectId, eventName, bucket, 2);
-      assertEquals(lower.rowsAffected, 0);
+      const maxByEvent = await getMaxUserCounts(projectId);
+      assertEquals(maxByEvent[eventName]?.length, 1);
+      assertEquals(maxByEvent[eventName][0].count, 5);
 
-      const equal = await updateMaxUserCount(projectId, eventName, bucket, 3);
-      assertEquals(equal.rowsAffected, 0);
-
-      const higher = await updateMaxUserCount(projectId, eventName, bucket, 4);
-      assertEquals(higher.rowsAffected, 1);
-
-      const stored = await getTurso().execute({
-        sql:
-          "SELECT count FROM max_user_counts WHERE project_id = ? AND event_name = ? AND bucket = ?;",
-        args: [projectId, eventName, bucket],
+      const legacyRows = await turso.execute({
+        sql: "SELECT COUNT(*) AS cnt FROM max_user_counts WHERE project_id = ?;",
+        args: [projectId],
       });
-      assertEquals(Number(stored.rows[0].count), 4);
+      assertEquals(Number(legacyRows.rows[0].cnt), 0);
     } finally {
       await cleanup();
     }

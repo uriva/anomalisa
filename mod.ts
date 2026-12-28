@@ -46,6 +46,19 @@ export type SendEventPayload = {
   token: string;
   userId?: string;
   eventName: string;
+  count?: number;
+  baseUrl?: string;
+};
+
+export type BatchEventItem = {
+  eventName: string;
+  userId?: string;
+  count?: number;
+};
+
+export type SendEventsPayload = {
+  token: string;
+  events: BatchEventItem[];
   baseUrl?: string;
 };
 
@@ -62,6 +75,122 @@ export const sendEvent: (
   payload: SendEventPayload,
 ) => Promise<Record<string, never>> = ({ baseUrl, ...payload }) =>
   client(baseUrl)({ endpoint: "sendEvent", payload });
+
+export const sendEvents: (
+  payload: SendEventsPayload,
+) => Promise<Record<string, never>> = ({ baseUrl, ...payload }) =>
+  client(baseUrl)({ endpoint: "sendEvents", payload });
+
+export type EventBatcherOptions = {
+  token: string;
+  baseUrl?: string;
+  flushIntervalMs?: number;
+  maxBatchSize?: number;
+  maxPendingEvents?: number;
+  onError?: (error: unknown) => void;
+  send?: (payload: SendEventsPayload) => Promise<Record<string, never>>;
+};
+
+export type EventBatcher = {
+  record: (eventName: string, userId?: string, count?: number) => void;
+  flush: () => Promise<void>;
+  stop: () => Promise<void>;
+};
+
+type TimerHandle = ReturnType<typeof setTimeout>;
+type MaybeUnrefTimer = number | { unref?: () => void };
+
+const unrefTimerIfSupported = (timer: MaybeUnrefTimer) => {
+  if (typeof timer === "object") {
+    timer.unref?.();
+    return;
+  }
+  const deno = Reflect.get(globalThis, "Deno");
+  if (typeof deno === "object" && deno !== null) {
+    const unrefTimer = Reflect.get(deno, "unrefTimer");
+    if (typeof unrefTimer === "function") unrefTimer.call(deno, timer);
+  }
+};
+
+export const createEventBatcher = ({
+  token,
+  baseUrl,
+  flushIntervalMs = 10_000,
+  maxBatchSize = 100,
+  maxPendingEvents = 500,
+  onError,
+  send = sendEvents,
+}: EventBatcherOptions): EventBatcher => {
+  const state: {
+    pending: Map<string, BatchEventItem>;
+    pendingCount: number;
+    timer: TimerHandle | null;
+    inFlight: Promise<void>;
+  } = {
+    pending: new Map(),
+    pendingCount: 0,
+    timer: null,
+    inFlight: Promise.resolve(),
+  };
+
+  const clearScheduledFlush = () => {
+    if (state.timer !== null) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+  };
+
+  const flush = (): Promise<void> => {
+    clearScheduledFlush();
+    if (state.pending.size === 0) return state.inFlight;
+    const events = [...state.pending.values()];
+    state.pending.clear();
+    state.pendingCount = 0;
+    const next = state.inFlight.then(() =>
+      send({ token, events, ...(baseUrl ? { baseUrl } : {}) })
+        .then(() => {})
+        .catch((err) => {
+          onError?.(err);
+        })
+    );
+    state.inFlight = next;
+    return next;
+  };
+
+  const scheduleFlush = () => {
+    if (state.timer !== null || flushIntervalMs <= 0) return;
+    const timer = setTimeout(() => {
+      state.timer = null;
+      flush();
+    }, flushIntervalMs);
+    state.timer = timer;
+    unrefTimerIfSupported(timer);
+  };
+
+  const record = (eventName: string, userId?: string, count = 1) => {
+    if (!Number.isInteger(count) || count < 1) return;
+    const key = userId ? `${eventName}\0${userId}` : eventName;
+    const existing = state.pending.get(key);
+    state.pending.set(key, {
+      eventName,
+      ...(userId ? { userId } : {}),
+      count: (existing?.count ?? 0) + count,
+    });
+    state.pendingCount += count;
+    if (
+      state.pending.size >= maxBatchSize ||
+      state.pendingCount >= maxPendingEvents
+    ) {
+      flush();
+      return;
+    }
+    scheduleFlush();
+  };
+
+  const stop = (): Promise<void> => flush();
+
+  return { record, flush, stop };
+};
 
 export const getAnomalies: (
   payload: { token: string; baseUrl?: string },

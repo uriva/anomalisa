@@ -388,6 +388,7 @@ export const incrementAndCheckMonthlyQuota = async (
   userId: string,
   email: string,
   nowMs = Date.now(),
+  delta = 1,
 ): Promise<QuotaCheckResult> => {
   const monthBucket = currentMonthBucket(nowMs);
   if (checkGrandfatheredEmail(email)) {
@@ -409,15 +410,15 @@ export const incrementAndCheckMonthlyQuota = async (
   }
   await getTurso().execute({
     sql: `INSERT INTO monthly_usage (user_id, month_bucket, count, updated_at)
-          VALUES (?, ?, 1, ?)
+          VALUES (?, ?, ?, ?)
           ON CONFLICT (user_id, month_bucket)
-          DO UPDATE SET count = count + 1, updated_at = excluded.updated_at;`,
-    args: [userId, monthBucket, nowMs],
+          DO UPDATE SET count = count + excluded.count, updated_at = excluded.updated_at;`,
+    args: [userId, monthBucket, delta, nowMs],
   });
   return {
     allowed: true,
     plan,
-    count: currentCount + 1,
+    count: currentCount + delta,
     limit,
     monthBucket,
   };

@@ -58,6 +58,7 @@ const cooldownTtlMs = 48 * 60 * 60 * 1000;
 const statsDecay = 0.98;
 const settledZeroThreshold = 1e-6;
 const settledZeroMinN = 49.9;
+const dormantEmptyBucketMean = 0.05;
 
 export const isSettledZeroStats = ({ mean, m2, n }: Stats): boolean =>
   n >= settledZeroMinN &&
@@ -847,22 +848,6 @@ const saveStatsIfChanged = (
     ? Promise.resolve()
     : saveStats(projectId, eventName, type, next);
 
-export const updateMaxUserCount = (
-  projectId: string,
-  eventName: string,
-  bucket: string,
-  count: number,
-) =>
-  getTurso().execute({
-    sql:
-      `INSERT INTO max_user_counts (project_id, event_name, bucket, count, created_at)
-          VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT (project_id, event_name, bucket)
-          DO UPDATE SET count = excluded.count
-          WHERE excluded.count > max_user_counts.count;`,
-    args: [projectId, eventName, bucket, count, Date.now()],
-  });
-
 const getCount = async (
   projectId: string,
   eventName: string,
@@ -883,7 +868,7 @@ const getMaxUserCount = async (
 ): Promise<number> => {
   const res = await getTurso().execute({
     sql:
-      `SELECT count FROM max_user_counts WHERE project_id = ? AND event_name = ? AND bucket = ?;`,
+      `SELECT COALESCE(MAX(count), 0) AS count FROM user_counts WHERE project_id = ? AND event_name = ? AND bucket = ?;`,
     args: [projectId, eventName, bucket],
   });
   return res.rows[0] ? Number(res.rows[0].count) : 0;
@@ -1067,92 +1052,130 @@ const initTotalStats = async (
   return initial;
 };
 
-const recordEventBatch = (
+export type EventIncrement = {
+  eventName: string;
+  userId?: string;
+  count?: number;
+};
+
+type CoalescedEventTotal = { eventName: string; delta: number };
+type CoalescedUserTotal = { eventName: string; userId: string; delta: number };
+
+const addDelta = (map: Map<string, number>, key: string, delta: number) =>
+  map.set(key, (map.get(key) ?? 0) + delta);
+
+const coalesceEvents = (
+  events: EventIncrement[],
+): {
+  eventTotals: CoalescedEventTotal[];
+  userTotals: CoalescedUserTotal[];
+} => {
+  const countsByEvent = new Map<string, number>();
+  const countsByUser = new Map<string, CoalescedUserTotal>();
+  events.forEach(({ eventName, userId, count }) => {
+    const delta = count ?? 1;
+    addDelta(countsByEvent, eventName, delta);
+    if (userId) {
+      const key = `${eventName}\0${userId}`;
+      const existing = countsByUser.get(key);
+      countsByUser.set(key, {
+        eventName,
+        userId,
+        delta: (existing?.delta ?? 0) + delta,
+      });
+    }
+  });
+  return {
+    eventTotals: [...countsByEvent.entries()].map(([eventName, delta]) => ({
+      eventName,
+      delta,
+    })),
+    userTotals: [...countsByUser.values()],
+  };
+};
+
+const recordEventsBatch = (
   projectId: string,
-  eventName: string,
   bucket: string,
   hourKey: string,
-  userId?: string,
+  eventTotals: CoalescedEventTotal[],
+  userTotals: CoalescedUserTotal[],
 ) => {
   const now = Date.now();
+  const placeholders = eventTotals.map(() => "?").join(", ");
   return getTurso().batch(
     [
-      {
+      ...eventTotals.map(({ eventName, delta }) => ({
         sql:
           `INSERT INTO counts (project_id, event_name, bucket, count, created_at)
-              VALUES (?, ?, ?, 1, ?)
+              VALUES (?, ?, ?, ?, ?)
               ON CONFLICT (project_id, event_name, bucket)
-              DO UPDATE SET count = count + 1
+              DO UPDATE SET count = count + excluded.count
               RETURNING count;`,
-        args: [projectId, eventName, bucket, now],
-      },
+        args: [projectId, eventName, bucket, delta, now],
+      })),
       {
-        sql: `SELECT type, mean, m2, n, last_bucket FROM stats
-              WHERE project_id = ? AND event_name = ? AND type IN ('total', 'perUser', ?);`,
-        args: [projectId, eventName, hourKey],
+        sql: `SELECT event_name, type, mean, m2, n, last_bucket FROM stats
+              WHERE project_id = ? AND event_name IN (${placeholders}) AND type IN ('total', 'perUser', ?);`,
+        args: [
+          projectId,
+          ...eventTotals.map(({ eventName }) => eventName),
+          hourKey,
+        ],
       },
-      ...(userId
-        ? [
-          {
-            sql:
-              `INSERT INTO user_counts (project_id, event_name, bucket, user_id, count, created_at)
-                  VALUES (?, ?, ?, ?, 1, ?)
-                  ON CONFLICT (project_id, event_name, bucket, user_id)
-                  DO UPDATE SET count = count + 1
-                  RETURNING count;`,
-            args: [projectId, eventName, bucket, userId, now],
-          },
-          {
-            sql:
-              `INSERT INTO max_user_counts (project_id, event_name, bucket, count, created_at)
-                  VALUES (?, ?, ?, (SELECT count FROM user_counts WHERE project_id = ? AND event_name = ? AND bucket = ? AND user_id = ?), ?)
-                  ON CONFLICT (project_id, event_name, bucket)
-                  DO UPDATE SET count = excluded.count
-                  WHERE excluded.count > max_user_counts.count;`,
-            args: [
-              projectId,
-              eventName,
-              bucket,
-              projectId,
-              eventName,
-              bucket,
-              userId,
-              now,
-            ],
-          },
-        ]
-        : []),
+      ...userTotals.map(({ eventName, userId, delta }) => ({
+        sql:
+          `INSERT INTO user_counts (project_id, event_name, bucket, user_id, count, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)
+              ON CONFLICT (project_id, event_name, bucket, user_id)
+              DO UPDATE SET count = count + excluded.count
+              RETURNING count;`,
+        args: [projectId, eventName, bucket, userId, delta, now],
+      })),
     ],
     "write",
   );
 };
 
-export const recordEvent = async (
-  projectId: string,
-  eventName: string,
-  userId?: string,
-): Promise<Anomaly[]> => {
-  const bucket = getHourBucket();
-  const hourKey = `byHour:${parseInt(bucket.slice(-2), 10)}`;
-  const [countRes, statsRes, userCountRes] = await recordEventBatch(
-    projectId,
-    eventName,
-    bucket,
-    hourKey,
-    userId,
-  );
-  const currentCount = Number(countRes.rows[0].count);
-  const statsByType = new Map<string, Stats>(
-    statsRes.rows.map((row) => [
-      String(row.type),
-      {
-        mean: Number(row.mean),
-        m2: Number(row.m2),
-        n: Number(row.n),
-        lastBucket: String(row.last_bucket || bucket),
-      },
-    ]),
-  );
+const groupStatsByEvent = (
+  rows: ReadonlyArray<Record<string, unknown>>,
+  fallbackEventName: string,
+  bucket: string,
+): Map<string, Map<string, Stats>> => {
+  const byEvent = new Map<string, Map<string, Stats>>();
+  rows.forEach((row) => {
+    const eventName = row.event_name
+      ? String(row.event_name)
+      : fallbackEventName;
+    const statsMap = byEvent.get(eventName) ?? new Map<string, Stats>();
+    statsMap.set(String(row.type), {
+      mean: Number(row.mean),
+      m2: Number(row.m2),
+      n: Number(row.n),
+      lastBucket: String(row.last_bucket || bucket),
+    });
+    byEvent.set(eventName, statsMap);
+  });
+  return byEvent;
+};
+
+const evaluateRecordedEvent = async ({
+  projectId,
+  eventName,
+  bucket,
+  hourKey,
+  currentCount,
+  statsByType,
+  userEntries,
+}: {
+  projectId: string;
+  eventName: string;
+  bucket: string;
+  hourKey: string;
+  currentCount: number;
+  statsByType: Map<string, Stats>;
+  userEntries: Array<{ userId: string; userCount: number }>;
+}): Promise<Anomaly[]> => {
   const totalStats = statsByType.get("total") ??
     await initTotalStats(projectId, eventName, bucket);
 
@@ -1166,22 +1189,25 @@ export const recordEvent = async (
     )
     : { anomalies: [], stats: totalStats };
 
-  const userCount = userId && userCountRes
-    ? Number(userCountRes.rows[0].count)
-    : 0;
-  const userSpikeCandidate = userId
-    ? detectAnomaly(
-      transitioned
-        ? await getStats(projectId, eventName, "perUser", bucket)
-        : (statsByType.get("perUser") ?? emptyStats(bucket)),
-      userCount,
-      projectId,
-      eventName,
-      "userSpike",
-      bucket,
-      userId,
+  const perUserStats = empty(userEntries)
+    ? emptyStats(bucket)
+    : transitioned
+    ? await getStats(projectId, eventName, "perUser", bucket)
+    : (statsByType.get("perUser") ?? emptyStats(bucket));
+  const userSpikeCandidates = userEntries
+    .map(({ userId, userCount }) =>
+      detectAnomaly(
+        perUserStats,
+        userCount,
+        projectId,
+        eventName,
+        "userSpike",
+        bucket,
+        userId,
+      )
     )
-    : null;
+    .filter((a): a is Anomaly => a !== null);
+
   const liveSpikeCandidates = shouldCheckLiveBucketSpikes(
       activeStats,
       currentCount,
@@ -1197,10 +1223,7 @@ export const recordEvent = async (
       bucket,
     )
     : [];
-  const liveCandidates = [
-    ...(userSpikeCandidate ? [userSpikeCandidate] : []),
-    ...liveSpikeCandidates,
-  ];
+  const liveCandidates = [...userSpikeCandidates, ...liveSpikeCandidates];
   const newLiveAnomalies = empty(liveCandidates)
     ? []
     : await storeAndFilter(liveCandidates);
@@ -1211,6 +1234,63 @@ export const recordEvent = async (
 
   return [...newLiveAnomalies, ...bucketAnomalies];
 };
+
+export const recordEvents = async (
+  projectId: string,
+  events: EventIncrement[],
+): Promise<Anomaly[]> => {
+  const { eventTotals, userTotals } = coalesceEvents(events);
+  if (empty(eventTotals)) return [];
+  const bucket = getHourBucket();
+  const hourKey = `byHour:${parseInt(bucket.slice(-2), 10)}`;
+  const batchResults = await recordEventsBatch(
+    projectId,
+    bucket,
+    hourKey,
+    eventTotals,
+    userTotals,
+  );
+  const statsIndex = eventTotals.length;
+  const statsByEvent = groupStatsByEvent(
+    batchResults[statsIndex].rows,
+    eventTotals[0].eventName,
+    bucket,
+  );
+  const usersByEvent = new Map<
+    string,
+    Array<{ userId: string; userCount: number }>
+  >();
+  userTotals.forEach(({ eventName, userId }, i) => {
+    const userCount = Number(
+      batchResults[statsIndex + 1 + i].rows[0].count,
+    );
+    const list = usersByEvent.get(eventName) ?? [];
+    list.push({ userId, userCount });
+    usersByEvent.set(eventName, list);
+  });
+  const nested = await Promise.all(
+    eventTotals.map(({ eventName }, i) =>
+      evaluateRecordedEvent({
+        projectId,
+        eventName,
+        bucket,
+        hourKey,
+        currentCount: Number(batchResults[i].rows[0].count),
+        statsByType: statsByEvent.get(eventName) ?? new Map<string, Stats>(),
+        userEntries: usersByEvent.get(eventName) ?? [],
+      })
+    ),
+  );
+  return nested.flat();
+};
+
+export const recordEvent = (
+  projectId: string,
+  eventName: string,
+  userId?: string,
+  count?: number,
+): Promise<Anomaly[]> =>
+  recordEvents(projectId, [{ eventName, userId, count }]);
 
 export const getEventCounts = async (
   projectId: string,
@@ -1235,7 +1315,7 @@ export const getMaxUserCounts = async (
 ): Promise<Record<string, Array<{ bucket: string; count: number }>>> => {
   const res = await getTurso().execute({
     sql:
-      `SELECT event_name, bucket, count FROM max_user_counts WHERE project_id = ? ORDER BY bucket ASC;`,
+      `SELECT event_name, bucket, MAX(count) AS count FROM user_counts WHERE project_id = ? GROUP BY event_name, bucket ORDER BY bucket ASC;`,
     args: [projectId],
   });
   const events: Record<string, Array<{ bucket: string; count: number }>> = {};
@@ -1274,14 +1354,18 @@ const pendingEmptyBucketsQuery = (
         WHERE s.type = 'total'
           AND s.last_bucket != ?
           AND NOT (
-            s.n >= ? AND ABS(s.mean) < ? AND ABS(s.m2) < ?
-            AND COALESCE(c.count, 0) = 0
+            COALESCE(c.count, 0) = 0
+            AND (
+              (s.n >= ? AND ABS(s.mean) < ? AND ABS(s.m2) < ?)
+              OR s.mean < ?
+            )
           )${projectIdFilter ? " AND s.project_id = ?" : ""};`,
   args: [
     currentBucket,
     settledZeroMinN,
     settledZeroThreshold,
     settledZeroThreshold,
+    dormantEmptyBucketMean,
     ...(projectIdFilter ? [projectIdFilter] : []),
   ],
 });

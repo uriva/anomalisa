@@ -1,6 +1,7 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import {
   captureClientErrors,
+  createEventBatcher,
   errorEventNames,
   getAnomalies,
   getEventCounts,
@@ -8,6 +9,7 @@ import {
   isIgnorable,
   messageOf,
   sendEvent,
+  sendEvents,
   verifyWebhookSignature,
 } from "./mod.ts";
 
@@ -884,4 +886,69 @@ Deno.test("captureClientErrors queues concurrent errors, forwards baseUrl, caps 
     sent.map((s) => s.eventName),
     Array.from({ length: 11 }, (_, i) => `err-${i + 1}`),
   );
+});
+
+Deno.test("sendEvents sends batched events and createEventBatcher coalesces duplicates", async () => {
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+
+  await withStubbedFetch(
+    (input, init) => {
+      calls.push({
+        url: String(input),
+        body: JSON.parse(String(init?.body ?? "{}")),
+      });
+      return Promise.resolve(
+        new Response(JSON.stringify({}), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    },
+    async () => {
+      await sendEvents({
+        token: "tok",
+        baseUrl: "https://selfhosted.example.com/",
+        events: [{ eventName: "signup", userId: "u1", count: 3 }],
+      });
+
+      const batcher = createEventBatcher({
+        token: "tok",
+        baseUrl: "https://selfhosted.example.com/",
+        flushIntervalMs: 60_000,
+        maxBatchSize: 10,
+      });
+      batcher.record("msg", "u1");
+      batcher.record("msg", "u1", 4);
+      batcher.record("msg", "u2");
+      batcher.record("ping");
+      batcher.record("ping", undefined, 2);
+      await batcher.stop();
+    },
+  );
+
+  assertEquals(calls.length, 2);
+  assertEquals(calls[0], {
+    url: "https://selfhosted.example.com",
+    body: {
+      endpoint: "sendEvents",
+      payload: {
+        token: "tok",
+        events: [{ eventName: "signup", userId: "u1", count: 3 }],
+      },
+    },
+  });
+  assertEquals(calls[1], {
+    url: "https://selfhosted.example.com",
+    body: {
+      endpoint: "sendEvents",
+      payload: {
+        token: "tok",
+        events: [
+          { eventName: "msg", userId: "u1", count: 5 },
+          { eventName: "msg", userId: "u2", count: 1 },
+          { eventName: "ping", count: 3 },
+        ],
+      },
+    },
+  });
 });

@@ -1,6 +1,8 @@
 import { endpoint } from "@uri/typed-api";
 import { z } from "zod/v4";
 
+const eventCountSchema = z.number().int().min(1).max(1_000_000);
+
 export const apiDefinition = {
   sendEvent: endpoint({
     authRequired: false,
@@ -8,6 +10,21 @@ export const apiDefinition = {
       token: z.string(),
       userId: z.string().optional(),
       eventName: z.string(),
+      count: eventCountSchema.optional(),
+    }),
+    output: z.object({}),
+  }),
+  sendEvents: endpoint({
+    authRequired: false,
+    input: z.object({
+      token: z.string(),
+      events: z.array(
+        z.object({
+          eventName: z.string(),
+          userId: z.string().optional(),
+          count: eventCountSchema.optional(),
+        }),
+      ).min(1).max(500),
     }),
     output: z.object({}),
   }),

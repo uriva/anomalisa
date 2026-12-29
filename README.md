@@ -39,9 +39,9 @@ It tracks five metrics independently:
 - **`percentageDrop`**: Fires on a single-hour `>50%` drop (`mean >= 30`,
   `diff >= 3`, `z >= 1.05`) or a rolling 2h/6h/24h drop against the prior 3-6
   days (`z >= 2.5`; skipped for error/failure events).
-- **`userSpike`**: Tracks `max_user_counts` (the highest single-user count per
-  hourly bucket) into a per-event `"perUser"` Welford baseline (`0.98` decay),
-  and alerts when any single user's current-hour count exceeds it by `> 3.5σ`
+- **`userSpike`**: Tracks the highest single-user count per hourly bucket into
+  a per-event `"perUser"` Welford baseline (`0.98` decay), and alerts when any
+  single user's current-hour count exceeds it by `> 3.5σ`
   (`minDataPoints = 3`, `count >= 3`, and `count >= 5` if `0 < mean < 1`).
 - **`conversionDrop`**: Zero-config cross-event funnel detection. Discovers
   coupled event pairs (`A -> B`, baseline conversion `>= 25%`) from daily unique
@@ -91,13 +91,44 @@ curl -X POST https://anomalisa.uriv.me \
   -d '{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'
 ```
 
-Check detected anomalies or hourly event counts:
+For high-throughput workloads, send up to 500 events in one request with
+`sendEvents` or coalesce counts in memory with `createEventBatcher`:
+
+```ts
+import { createEventBatcher, sendEvents } from "anomalisa";
+
+await sendEvents({
+  token: "your-project-token",
+  events: [
+    { eventName: "purchase", userId: "user-123" },
+    { eventName: "api_request", count: 25 },
+  ],
+});
+
+const batcher = createEventBatcher({
+  token: "your-project-token",
+  flushIntervalMs: 10_000,
+  maxBatchSize: 100,
+  maxPendingEvents: 500,
+});
+batcher.record("api_request", "user-123");
+batcher.record("api_request", "user-123");
+await batcher.stop();
+```
+
+View detected anomalies and hourly event counts in the
+[dashboard](https://anomalisa.uriv.me/app), or query them programmatically by
+passing your project owner session `authToken` (sent as
+`Authorization: Bearer <authToken>`; omitting `authToken` returns `HTTP 401`):
 
 ```ts
 import { getAnomalies, getEventCounts } from "anomalisa";
 
-const { anomalies } = await getAnomalies({ token: "your-project-token" });
-const { events } = await getEventCounts({ token: "your-project-token" });
+const token = "your-project-token";
+const authToken = process.env.ANOMALISA_AUTH_TOKEN ?? "";
+
+const { anomalies } = await getAnomalies({ token, authToken });
+const { events } = await getEventCounts({ token, authToken });
 ```
 
 Each anomaly looks like:
@@ -120,8 +151,9 @@ Each anomaly looks like:
 `"userSpike"` and `userId` is included.
 
 Pass an optional `baseUrl` (defaults to `"https://anomalisa.uriv.me"`) to
-`sendEvent`, `getAnomalies`, `getEventCounts`, or `captureClientErrors` when
-pointing at a self-hosted instance.
+`sendEvent`, `sendEvents`, `createEventBatcher`, `getAnomalies`,
+`getEventCounts`, or `captureClientErrors` when pointing at a self-hosted
+instance.
 
 Verify signed webhook deliveries (`X-Anomalisa-Signature`) using Web Crypto
 HMAC-SHA256:

@@ -63,7 +63,7 @@ Deno.test("README.md mentions conversionDrop and does not point to missing webho
   assertFalse(readme.toLowerCase().includes("missing webhook"));
 });
 
-Deno.test("web/docs.html links to all framework and use-case guides", async () => {
+Deno.test("web/docs.html links to all 8 framework and use-case guides", async () => {
   const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
   assertStringIncludes(html, "Framework &amp; use-case guides");
   [
@@ -72,7 +72,41 @@ Deno.test("web/docs.html links to all framework and use-case guides", async () =
     "/guides/nextjs",
     "/guides/hono",
     "/guides/conversion-drop-alerts",
+    "/guides/stripe-webhook-payment-drop-alerts",
+    "/guides/nodejs-express-fastify",
+    "/guides/cron-background-job-monitoring",
+    "/guides/slack-discord-pagerduty-webhook-alerts",
   ].forEach((href) => assertStringIncludes(html, `href="${href}"`));
+});
+
+Deno.test("web/docs.html documents authToken for read APIs, sendEvents, createEventBatcher, and omits max_user_counts", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  assertStringIncludes(html, "authToken");
+  assertStringIncludes(html, "Authorization: Bearer");
+  assertStringIncludes(html, "sendEvents");
+  assertStringIncludes(html, "createEventBatcher");
+  assertFalse(html.includes("max_user_counts"));
+
+  const preTexts = Array.from(
+    html.matchAll(/<pre\s+class="code-block"[^>]*>([\s\S]*?)<\/pre>/g),
+    (match) => match[1].replace(/<[^>]+>/g, ""),
+  );
+  const readCalls = preTexts.flatMap((text) =>
+    Array.from(
+      text.matchAll(/\b(getAnomalies|getEventCounts)\s*\(\s*\{[^}]*\}/g),
+      (match) => match[0],
+    )
+  );
+  assert(
+    readCalls.length >= 2,
+    `Expected getAnomalies and getEventCounts snippets in web/docs.html`,
+  );
+  readCalls.forEach((call) =>
+    assert(
+      call.includes("authToken"),
+      `Docs snippet calls ${call} without authToken`,
+    )
+  );
 });
 
 Deno.test("web/docs.html includes a semantic h1, sequential headings, and top nav links", async () => {
@@ -192,6 +226,21 @@ Deno.test("README.md includes top product links, curl quickstart, getEventCounts
   assertEquals(parsed.endpoint, "sendEvent");
 
   assertStringIncludes(readme, "getEventCounts");
+  assertStringIncludes(readme, "authToken");
+  assertStringIncludes(readme, "sendEvents");
+  assertStringIncludes(readme, "createEventBatcher");
+  assertFalse(readme.includes("max_user_counts"));
+  const readmeReadCalls = Array.from(
+    readme.matchAll(/\b(getAnomalies|getEventCounts)\s*\(\s*\{[^}]*\}/g),
+    (match) => match[0],
+  );
+  assert(readmeReadCalls.length >= 2);
+  readmeReadCalls.forEach((call) =>
+    assert(
+      call.includes("authToken"),
+      `README snippet calls ${call} without authToken`,
+    )
+  );
   assertStringIncludes(readme, "STRIPE_SECRET_KEY");
   assertStringIncludes(readme, "STRIPE_WEBHOOK_SECRET");
   assertStringIncludes(readme, "STRIPE_PRO_PRICE_ID");

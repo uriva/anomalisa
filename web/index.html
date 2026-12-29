@@ -2229,8 +2229,8 @@ curl -X POST https://anomalisa.uriv.me \
             <div class="mode-body">
               <h3>Per-user spike detection</h3>
               <p>
-                Tracks <code>max_user_counts</code> (highest single-user count
-                per hourly bucket) into a per-event <code>"perUser"</code>
+                Tracks the highest single-user count per hourly bucket into a
+                per-event <code>"perUser"</code>
                 Welford baseline (<code>0.98</code> decay), alerting when any
                 user's current-hour count exceeds it by <code>&gt; 3.5&sigma;</code>
                 (<code>minDataPoints = 3</code>, <code>count &gt;= 3</code>, and

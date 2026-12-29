@@ -386,6 +386,8 @@
       <p>Then import in Node, Deno, Bun, or browsers:</p>
       <pre class="code-block" tabindex="0"><code><span class="kw">import</span> {
   <span class="fn">sendEvent</span>,
+  <span class="fn">sendEvents</span>,
+  <span class="fn">createEventBatcher</span>,
   <span class="fn">getAnomalies</span>,
   <span class="fn">getEventCounts</span>,
   <span class="fn">captureClientErrors</span>,
@@ -428,6 +430,13 @@
             <td>Name of the event (e.g. "signup", "purchase")</td>
           </tr>
           <tr>
+            <td><code>count</code></td>
+            <td>number?</td>
+            <td>
+              Optional integer increment (1 to 1,000,000, defaults to 1)
+            </td>
+          </tr>
+          <tr>
             <td><code>baseUrl</code></td>
             <td>string?</td>
             <td>
@@ -443,13 +452,18 @@
         and alerting happen server-side.
       </p>
 
-      <h2>getAnomalies</h2>
+      <h2>sendEvents</h2>
       <p>
-        Fetches all detected anomalies for a project. Anomalies are kept for 30
-        days.
+        Sends up to 500 events in a single HTTP request. Duplicate
+        <code>(eventName, userId)</code> entries are coalesced server-side into
+        one database round-trip.
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { anomalies } = <span class="kw">await</span> <span class="fn">getAnomalies</span>({
+      <pre class="code-block" tabindex="0"><code><span class="kw">await</span> <span class="fn">sendEvents</span>({
   token: <span class="str">"your-project-token"</span>,
+  events: [
+    { eventName: <span class="str">"purchase"</span>, userId: <span class="str">"user-123"</span> },
+    { eventName: <span class="str">"api_request"</span>, count: <span class="num">25</span> },
+  ],
 });</code></pre>
       <div class="table-wrap">
         <table class="field-table">
@@ -462,6 +476,114 @@
             <td><code>token</code></td>
             <td>string</td>
             <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>events</code></td>
+            <td>{ eventName: string; userId?: string; count?: number }[]</td>
+            <td>1 to 500 event items to record in one batch</td>
+          </tr>
+          <tr>
+            <td><code>baseUrl</code></td>
+            <td>string?</td>
+            <td>
+              Optional server URL for self-hosted instances (defaults to
+              <code>https://anomalisa.uriv.me</code>)
+            </td>
+          </tr>
+        </table>
+      </div>
+
+      <h2>createEventBatcher</h2>
+      <p>
+        Coalesces high-volume events in memory per
+        <code>(eventName, userId)</code> and flushes them via
+        <code>sendEvents</code> on a timer or when batch limits are reached.
+        Call <code>await batcher.stop()</code> (or <code>flush()</code>) before
+        process shutdown.
+      </p>
+      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> batcher = <span class="fn">createEventBatcher</span>({
+  token: <span class="str">"your-project-token"</span>,
+  flushIntervalMs: <span class="num">10_000</span>,
+  maxBatchSize: <span class="num">100</span>,
+  maxPendingEvents: <span class="num">500</span>,
+});
+
+batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-123"</span>);
+batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-123"</span>, <span class="num">4</span>);
+<span class="kw">await</span> batcher.stop();</code></pre>
+      <div class="table-wrap">
+        <table class="field-table">
+          <tr>
+            <th>Option</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><code>token</code></td>
+            <td>string</td>
+            <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>flushIntervalMs</code></td>
+            <td>number?</td>
+            <td>Auto-flush interval in milliseconds (defaults to 10,000)</td>
+          </tr>
+          <tr>
+            <td><code>maxBatchSize</code></td>
+            <td>number?</td>
+            <td>Flush when distinct keys reach this limit (defaults to 100)</td>
+          </tr>
+          <tr>
+            <td><code>maxPendingEvents</code></td>
+            <td>number?</td>
+            <td>Flush when total queued count reaches this limit (defaults to 500)</td>
+          </tr>
+          <tr>
+            <td><code>onError</code></td>
+            <td>(error: unknown) =&gt; void</td>
+            <td>Optional error callback for failed background flushes</td>
+          </tr>
+          <tr>
+            <td><code>baseUrl</code></td>
+            <td>string?</td>
+            <td>Optional server URL for self-hosted instances</td>
+          </tr>
+        </table>
+      </div>
+
+      <h2>getAnomalies</h2>
+      <p>
+        Fetches all detected anomalies for a project (kept for 30 days). You can
+        view anomalies directly in the <a href="/app">dashboard</a>, or call
+        this endpoint programmatically with your project owner session
+        <code>authToken</code> (sent as
+        <code>Authorization: Bearer &lt;authToken&gt;</code>; omitting it
+        returns <code>HTTP 401</code>, and a non-owner session returns
+        <code>HTTP 403</code>).
+      </p>
+      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { anomalies } = <span class="kw">await</span> <span class="fn">getAnomalies</span>({
+  token: <span class="str">"your-project-token"</span>,
+  authToken: process.env.ANOMALISA_AUTH_TOKEN,
+});</code></pre>
+      <div class="table-wrap">
+        <table class="field-table">
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+          <tr>
+            <td><code>token</code></td>
+            <td>string</td>
+            <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>authToken</code></td>
+            <td>string</td>
+            <td>
+              Project owner session token sent as
+              <code>Authorization: Bearer &lt;authToken&gt;</code>
+            </td>
           </tr>
           <tr>
             <td><code>baseUrl</code></td>
@@ -533,10 +655,15 @@
 
       <h2>getEventCounts</h2>
       <p>
-        Fetches hourly event count buckets per event name for a project.
+        Fetches hourly event count buckets per event name for a project. Requires
+        project owner session authentication via <code>authToken</code>
+        (<code>Authorization: Bearer &lt;authToken&gt;</code>; returns
+        <code>HTTP 401</code> if unauthenticated or <code>HTTP 403</code> for
+        non-owners).
       </p>
       <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { events } = <span class="kw">await</span> <span class="fn">getEventCounts</span>({
   token: <span class="str">"your-project-token"</span>,
+  authToken: process.env.ANOMALISA_AUTH_TOKEN,
 });</code></pre>
       <div class="table-wrap">
         <table class="field-table">
@@ -549,6 +676,14 @@
             <td><code>token</code></td>
             <td>string</td>
             <td>Your project token from the <a href="/app">dashboard</a></td>
+          </tr>
+          <tr>
+            <td><code>authToken</code></td>
+            <td>string</td>
+            <td>
+              Project owner session token sent as
+              <code>Authorization: Bearer &lt;authToken&gt;</code>
+            </td>
           </tr>
           <tr>
             <td><code>baseUrl</code></td>
@@ -681,6 +816,15 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
       <pre class="code-block" tabindex="0"><code>curl -X POST https://anomalisa.uriv.me \
   -H <span class="str">"Content-Type: application/json"</span> \
   -d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'</span></code></pre>
+      <p>
+        Read endpoints (<code>getAnomalies</code> and
+        <code>getEventCounts</code>) require an owner
+        <code>Authorization: Bearer &lt;authToken&gt;</code> header:
+      </p>
+      <pre class="code-block" tabindex="0"><code>curl -X POST https://anomalisa.uriv.me \
+  -H <span class="str">"Content-Type: application/json"</span> \
+  -H <span class="str">"Authorization: Bearer your-session-auth-token"</span> \
+  -d <span class="str">'{"endpoint":"getAnomalies","payload":{"token":"your-project-token"}}'</span></code></pre>
 
       <h2>How detection works</h2>
       <p>
@@ -721,12 +865,12 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
       </p>
       <p>
         <strong style="color: #ccc">Per-user spikes (<code>userSpike</code>):</strong>
-        Tracks <code>max_user_counts</code> (the highest single-user count
-        per hourly bucket) into a per-event <code>"perUser"</code> Welford
-        baseline (<code>0.98</code> decay), and alerts when any single user's
-        current-hour count exceeds it by <code>&gt; 3.5σ</code>
-        (<code>minDataPoints = 3</code>, <code>count &gt;= 3</code>, and
-        <code>count &gt;= 5</code> if <code>0 &lt; mean &lt; 1</code>).
+        Tracks the highest single-user count per hourly bucket into a per-event
+        <code>"perUser"</code> Welford baseline (<code>0.98</code> decay), and
+        alerts when any single user's current-hour count exceeds it by
+        <code>&gt; 3.5σ</code> (<code>minDataPoints = 3</code>,
+        <code>count &gt;= 3</code>, and <code>count &gt;= 5</code> if
+        <code>0 &lt; mean &lt; 1</code>).
       </p>
       <p>
         <strong style="color: #ccc">Conversion drops (<code>conversionDrop</code>):</strong>
@@ -786,6 +930,10 @@ deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
         <a href="/guides/nextjs">Next.js App Router signup and checkout drops</a><br />
         <a href="/guides/hono">Hono TypeScript API middleware</a><br />
         <a href="/guides/conversion-drop-alerts">Zero-config conversion drop alerts</a><br />
+        <a href="/guides/stripe-webhook-payment-drop-alerts">Stripe payment drops and webhook failures</a><br />
+        <a href="/guides/nodejs-express-fastify">Node.js, Bun, Express, and Fastify without Prometheus</a><br />
+        <a href="/guides/cron-background-job-monitoring">Cron jobs, stalled queues, and retry storms</a><br />
+        <a href="/guides/slack-discord-pagerduty-webhook-alerts">Route signed alerts to Slack, Discord, PagerDuty, and GitHub</a><br />
         <a href="/guides">Browse all guides</a>
       </p>
       </main>

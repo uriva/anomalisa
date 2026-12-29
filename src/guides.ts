@@ -120,6 +120,34 @@ export const worker = {
         ],
         subsections: [
           {
+            heading: "Batch multiple events per request with sendEvents",
+            paragraphs: [
+              "If a single Worker request emits multiple events, batch them into one HTTP call with `sendEvents` (up to 500 items per request) inside `ctx.waitUntil`.",
+            ],
+            codes: [
+              {
+                label: "src/batch.ts",
+                content: `import { sendEvents } from "anomalisa";
+
+export const reportRequestOutcome = (
+  env: { ANOMALISA_TOKEN: string },
+  ctx: ExecutionContext,
+  userId: string,
+) => {
+  ctx.waitUntil(
+    sendEvents({
+      token: env.ANOMALISA_TOKEN,
+      events: [
+        { eventName: "api_request", userId },
+        { eventName: "checkout_completed", userId },
+      ],
+    }).catch(() => {}),
+  );
+};`,
+              },
+            ],
+          },
+          {
             heading: "Zero-dependency raw HTTP option",
             paragraphs: [
               "If you prefer calling the HTTP endpoint directly without adding any package, POST the typed payload to `https://anomalisa.uriv.me` inside `ctx.waitUntil`.",
@@ -162,15 +190,18 @@ export const worker = {
       {
         heading: "3. Inspect anomalies from a scheduled Worker",
         paragraphs: [
-          "Email alerts fire automatically, and you can also pull detected anomalies programmatically in a cron Worker or internal dashboard with `getAnomalies`.",
+          "Email alerts fire automatically and anomalies are visible in `/app`. To pull detected anomalies programmatically in a cron Worker or internal dashboard, pass both your project `token` and your project owner session `authToken` (sent as `Authorization: Bearer <authToken>`; omitting `authToken` returns `HTTP 401`).",
         ],
         codes: [
           {
             label: "src/cron.ts",
             content: `import { getAnomalies } from "anomalisa";
 
-export const checkRecentAnomalies = async (token: string) => {
-  const { anomalies } = await getAnomalies({ token });
+export const checkRecentAnomalies = async (
+  token: string,
+  authToken: string,
+) => {
+  const { anomalies } = await getAnomalies({ token, authToken });
   return anomalies.filter((item) => item.metric !== "userSpike");
 };`,
           },
@@ -298,7 +329,7 @@ export const AnomalisaErrors = ({ userId }: { userId?: string }) => {
       {
         heading: "4. Verify your integration",
         paragraphs: [
-          "Trigger a test event in development or call `getAnomalies` from a server script to confirm your token is valid and events are flowing.",
+          "Trigger a test event in development and view live counts in `/app`, or call `getAnomalies` from a server script with your project owner session `authToken` (`Authorization: Bearer <authToken>`).",
         ],
         codes: [
           {
@@ -306,7 +337,8 @@ export const AnomalisaErrors = ({ userId }: { userId?: string }) => {
             content: `import { getAnomalies } from "anomalisa";
 
 const token = process.env.ANOMALISA_TOKEN ?? "";
-const { anomalies } = await getAnomalies({ token });
+const authToken = process.env.ANOMALISA_AUTH_TOKEN ?? "";
+const { anomalies } = await getAnomalies({ token, authToken });
 console.log(anomalies);`,
           },
         ],
@@ -406,7 +438,7 @@ export const anomalyMiddleware = createMiddleware<{ Bindings: Bindings }>(
       {
         heading: "3. Wire middleware and expose an internal check",
         paragraphs: [
-          "Register the middleware globally, send domain events from specific handlers with `userId`, and optionally expose an authenticated admin route backed by `getAnomalies`.",
+          "Register the middleware globally, send domain events from specific handlers with `userId`, and optionally expose an authenticated admin route backed by `getAnomalies` using your project owner session `authToken` (`Authorization: Bearer <authToken>`).",
         ],
         codes: [
           {
@@ -415,7 +447,10 @@ export const anomalyMiddleware = createMiddleware<{ Bindings: Bindings }>(
 import { getAnomalies, sendEvent } from "anomalisa";
 import { anomalyMiddleware } from "./middleware/anomalisa.ts";
 
-type Bindings = { ANOMALISA_TOKEN: string };
+type Bindings = {
+  ANOMALISA_TOKEN: string;
+  ANOMALISA_AUTH_TOKEN: string;
+};
 export const app = new Hono<{ Bindings: Bindings }>();
 
 app.use("*", anomalyMiddleware);
@@ -437,7 +472,10 @@ app.post("/webhooks/billing", async (c) => {
 });
 
 app.get("/admin/anomalies", async (c) => {
-  const { anomalies } = await getAnomalies({ token: c.env.ANOMALISA_TOKEN });
+  const { anomalies } = await getAnomalies({
+    token: c.env.ANOMALISA_TOKEN,
+    authToken: c.env.ANOMALISA_AUTH_TOKEN,
+  });
   return c.json({ anomalies });
 });`,
           },
@@ -522,7 +560,7 @@ app.get("/admin/anomalies", async (c) => {
       {
         heading: "3. Instrumenting a funnel for conversionDrop",
         paragraphs: [
-          "The only requirement is passing a consistent, non-PII `userId` on both steps. Anomalisa discovers the relationship automatically once enough daily history accumulates.",
+          "The only requirement is passing a consistent, non-PII `userId` on both steps. Anomalisa discovers the relationship automatically once enough daily history accumulates. View alerts in `/app` or pass your owner session `authToken` to `getAnomalies`.",
         ],
         codes: [
           {
@@ -535,8 +573,8 @@ export const recordCheckoutStart = (token: string, userId: string) =>
 export const recordCheckoutComplete = (token: string, userId: string) =>
   sendEvent({ token, userId, eventName: "checkout_completed" });
 
-export const getFunnelDrops = async (token: string) => {
-  const { anomalies } = await getAnomalies({ token });
+export const getFunnelDrops = async (token: string, authToken: string) => {
+  const { anomalies } = await getAnomalies({ token, authToken });
   return anomalies.filter((item) => item.metric === "conversionDrop");
 };`,
           },
@@ -808,6 +846,43 @@ fastify.post("/api/orders", async (request) => {
         ],
         subsections: [
           {
+            heading:
+              "Batch high-throughput traffic with createEventBatcher and sendEvents",
+            paragraphs: [
+              "On busy Express or Fastify servers, use `createEventBatcher` to coalesce counts per `(eventName, userId)` in memory and flush them periodically via `sendEvents` instead of issuing one HTTP request per event. Call `await batcher.stop()` during graceful shutdown.",
+            ],
+            codes: [
+              {
+                label: "src/batchTelemetry.ts",
+                content:
+                  `import { createEventBatcher, sendEvents } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const batcher = createEventBatcher({
+  token,
+  flushIntervalMs: 10_000,
+  maxBatchSize: 100,
+  maxPendingEvents: 500,
+});
+
+export const flushExplicitBatch = () =>
+  sendEvents({
+    token,
+    events: [
+      { eventName: "order_created", userId: "user-123", count: 2 },
+      { eventName: "api_5xx", count: 1 },
+    ],
+  });
+
+process.on("SIGTERM", async () => {
+  await batcher.stop();
+  process.exit(0);
+});`,
+              },
+            ],
+          },
+          {
             heading: "Avoiding high-cardinality paths",
             paragraphs: [
               "Group events by outcome (`api_5xx`, `order_created`, `pdf_export`) rather than raw URLs containing IDs like `/users/9182`. Stable event names build tight Welford baselines within a few hours.",
@@ -818,7 +893,7 @@ fastify.post("/api/orders", async (request) => {
       {
         heading: "4. Query anomalies or hourly counts from a health script",
         paragraphs: [
-          "Because Anomalisa stores hourly UTC counts and detected anomalies for your project, any Node.js or Bun script can inspect recent spikes or drops with `getAnomalies` and `getEventCounts` without maintaining a Prometheus instance.",
+          "Because Anomalisa stores hourly UTC counts and detected anomalies for your project, you can inspect them in `/app` or from any Node.js or Bun script using `getAnomalies` and `getEventCounts` with your project owner session `authToken` (`Authorization: Bearer <authToken>`) without maintaining a Prometheus instance.",
         ],
         codes: [
           {
@@ -826,10 +901,11 @@ fastify.post("/api/orders", async (request) => {
             content: `import { getAnomalies, getEventCounts } from "anomalisa";
 
 const token = process.env.ANOMALISA_TOKEN ?? "";
+const authToken = process.env.ANOMALISA_AUTH_TOKEN ?? "";
 
 const [{ anomalies }, { events }] = await Promise.all([
-  getAnomalies({ token }),
-  getEventCounts({ token }),
+  getAnomalies({ token, authToken }),
+  getEventCounts({ token, authToken }),
 ]);
 
 const abuseAlerts = anomalies.filter((item) => item.metric === "userSpike");
@@ -930,7 +1006,7 @@ export const runMonitoredJob = async (
       {
         heading: "4. Audit recent hourly job throughput with getEventCounts",
         paragraphs: [
-          "Pull hourly UTC bucket counts directly from your ops CLI or deploy check using `getEventCounts`.",
+          "Check hourly UTC bucket counts in `/app` or pull them from your ops CLI or deploy check using `getEventCounts` with your project owner session `authToken` (`Authorization: Bearer <authToken>`).",
         ],
         codes: [
           {
@@ -938,7 +1014,8 @@ export const runMonitoredJob = async (
             content: `import { getEventCounts } from "anomalisa";
 
 const token = process.env.ANOMALISA_TOKEN ?? "";
-const { events } = await getEventCounts({ token });
+const authToken = process.env.ANOMALISA_AUTH_TOKEN ?? "";
+const { events } = await getEventCounts({ token, authToken });
 const recentBuckets = (events.email_job_completed ?? []).slice(-6);
 console.log(recentBuckets);`,
           },
@@ -1079,7 +1156,7 @@ export const handleAnomalisaWebhook = async (req: Request): Promise<Response> =>
       {
         heading: "4. Test your alert pipeline",
         paragraphs: [
-          "Use the Send test alert button inside `/app` or call `getAnomalies` from your deployment pipeline to confirm end-to-end delivery.",
+          "Use the Send test alert button inside `/app` or call `getAnomalies` with your project owner session `authToken` (`Authorization: Bearer <authToken>`) from your deployment pipeline to confirm end-to-end delivery.",
         ],
         codes: [
           {
@@ -1087,7 +1164,8 @@ export const handleAnomalisaWebhook = async (req: Request): Promise<Response> =>
             content: `import { getAnomalies } from "anomalisa";
 
 const token = process.env.ANOMALISA_TOKEN ?? "";
-const { anomalies } = await getAnomalies({ token });
+const authToken = process.env.ANOMALISA_AUTH_TOKEN ?? "";
+const { anomalies } = await getAnomalies({ token, authToken });
 console.log(\`Found \${anomalies.length} stored anomalies\`);`,
           },
         ],

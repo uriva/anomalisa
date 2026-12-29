@@ -701,7 +701,7 @@
       try {
         const res = await fetch(apiUrl, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders(),
           body: JSON.stringify({ endpoint, payload }),
         });
         if (!res.ok) {
@@ -835,11 +835,9 @@
       window.history.replaceState({}, "", "/app");
     }
 
-    const authHeaders = () => ({
+    const authHeaders = (token = currentUser?.refresh_token) => ({
       "Content-Type": "application/json",
-      ...(currentUser?.refresh_token
-        ? { Authorization: `Bearer ${currentUser.refresh_token}` }
-        : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     });
 
     const loadBillingStatus = async () => {
@@ -1145,7 +1143,7 @@
           verifyBtn.textContent = "Verifying...";
           msgEl.textContent = "";
           try {
-            await db.auth.signInWithMagicCode({
+            const signInResult = await db.auth.signInWithMagicCode({
               email: sentEmail,
               code,
             });
@@ -1153,7 +1151,7 @@
               window.posthog.identify(sentEmail, { email: sentEmail });
               window.posthog.capture("signed_in", { email: sentEmail });
             }
-            notifySignup(sentEmail);
+            notifySignup(sentEmail, signInResult?.user?.refresh_token);
           } catch (e) {
             captureClientError(e, { action: "verify_magic_code" });
             msgEl.textContent = e.message;
@@ -1662,7 +1660,7 @@
           try {
             const res = await fetch("/api/test-anomaly", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: authHeaders(),
               body: JSON.stringify({ token: project.token }),
             });
             const data = await res.json();
@@ -1875,7 +1873,7 @@
         try {
           const res = await fetch("/project-github", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: authHeaders(),
             body: JSON.stringify({ token: project.token, action: "get" }),
           });
           if (!res.ok) return;
@@ -1898,7 +1896,7 @@
           try {
             const res = await fetch("/project-github", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: authHeaders(),
               body: JSON.stringify({
                 token: project.token,
                 action: "set",
@@ -1930,7 +1928,7 @@
           try {
             const res = await fetch("/project-github", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: authHeaders(),
               body: JSON.stringify({ token: project.token, action: "delete" }),
             });
             if (!res.ok) return;
@@ -2000,7 +1998,7 @@
         try {
           const res = await fetch("/project-settings", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: authHeaders(),
             body: JSON.stringify({ token: project.token, action: "get" }),
           });
           if (!res.ok) return;
@@ -2033,7 +2031,7 @@
           try {
             const res = await fetch("/project-settings", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: authHeaders(),
               body: JSON.stringify({
                 token: project.token,
                 action: "set",
@@ -2065,7 +2063,7 @@
           try {
             const res = await fetch("/project-settings", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: authHeaders(),
               body: JSON.stringify({
                 token: project.token,
                 action: "set",
@@ -2102,14 +2100,14 @@
       "<p class='muted' style='padding:2rem 1rem'>Loading...</p>",
     );
 
-    const notifySignup = (email) => {
+    const notifySignup = (email, refreshToken) => {
       const trimmed = email?.trim();
       const normalized = trimmed?.toLowerCase();
       if (!normalized || notifiedSignupEmail === normalized) return;
       notifiedSignupEmail = normalized;
       fetch("/notify-signup", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authHeaders(refreshToken),
         body: JSON.stringify({ email: trimmed }),
       }).catch((err) => {
         captureClientError(err, { action: "notify_signup" });

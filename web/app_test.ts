@@ -134,3 +134,21 @@ Deno.test("web/app.html supports mobile flex-wrap rows, scrollable anomaly table
   assertStringIncludes(detailHeader, 'href="/docs"');
   assertStringIncludes(detailHeader, 'href="/guides"');
 });
+
+Deno.test("web/app.html sends authenticated Bearer headers on every admin, project-data, and signup request", async () => {
+  const html = await readAppHtml();
+  const script = extractSection(html, '<script type="module">', "</script>");
+  assert(script.length > 0, "Expected module script in web/app.html");
+
+  const bareJsonHeader = 'headers: { "Content-Type": "application/json" }';
+  assertFalse(
+    script.includes(bareJsonHeader),
+    "Expected all dashboard fetch calls to use authHeaders() instead of unauthenticated headers",
+  );
+  assertStringIncludes(script, 'fetch("/project-settings"');
+  assertStringIncludes(script, 'fetch("/project-github"');
+  assertStringIncludes(script, 'fetch("/api/test-anomaly"');
+  assertStringIncludes(script, 'fetch("/notify-signup"');
+  assertStringIncludes(script, "headers: authHeaders()");
+  assertStringIncludes(script, "headers: authHeaders(refreshToken)");
+});

@@ -206,3 +206,47 @@ export const lookupProjectById = async (
   id: string,
 ): Promise<ProjectWithOwner | null> =>
   cacheGet(idCache, id) ?? await queryProject({ id });
+
+export type OwnedProjectError = {
+  status: 400 | 401 | 403;
+  body: { error: string };
+};
+
+export const extractBearerToken = (req: Request): string => {
+  const match = (req.headers.get("authorization") ?? "").match(
+    /^Bearer\s+(.+)$/i,
+  );
+  return match ? match[1].trim() : "";
+};
+
+export const authenticateRequest = (
+  req: Request,
+): Promise<AuthenticatedUser | null> =>
+  verifyUserToken(extractBearerToken(req));
+
+export const isProjectOwner = (
+  project: ProjectWithOwner,
+  user: AuthenticatedUser,
+): boolean => Boolean(project.owner.id) && project.owner.id === user.id;
+
+export const withOwnedProject = async <T extends { token: string }, R>(
+  req: Request,
+  parseBody: () => T | null,
+  onOwned: (
+    project: ProjectWithOwner,
+    data: T,
+    user: AuthenticatedUser,
+  ) => Promise<R>,
+): Promise<R | OwnedProjectError> => {
+  const user = await authenticateRequest(req);
+  if (!user) return { status: 401, body: { error: "Unauthorized" } };
+  const data = parseBody();
+  if (!data) return { status: 400, body: { error: "Invalid request" } };
+  const token = data.token.trim();
+  const project = token
+    ? await lookupProjectByToken(token).catch(() => null)
+    : null;
+  return project && isProjectOwner(project, user)
+    ? onOwned(project, data, user)
+    : { status: 403, body: { error: "Forbidden" } };
+};

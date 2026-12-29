@@ -1,6 +1,7 @@
 import { context } from "@uri/inject";
 import { empty, filter, map } from "gamla";
 import { z } from "zod/v4";
+import { withOwnedProject } from "./db.ts";
 import { getTurso } from "./turso.ts";
 
 export const { inject: injectGithubFetch, access: githubFetch } = context(
@@ -319,14 +320,14 @@ export const verifyGithubRepoAccess = async (
 };
 
 const projectGithubBodySchema = z.discriminatedUnion("action", [
-  z.object({ token: z.string(), action: z.literal("get") }),
+  z.object({ token: z.string().min(1), action: z.literal("get") }),
   z.object({
-    token: z.string(),
+    token: z.string().min(1),
     action: z.literal("set"),
     githubToken: z.string().optional(),
     githubRepo: z.string().optional(),
   }),
-  z.object({ token: z.string(), action: z.literal("delete") }),
+  z.object({ token: z.string().min(1), action: z.literal("delete") }),
 ]);
 
 const updateProjectGithub = async (
@@ -368,35 +369,37 @@ const updateProjectGithub = async (
   };
 };
 
-export const handleProjectGithubRequest = async (
+export const handleProjectGithubRequest = (
+  req: Request,
   bodyText: string,
-  resolveProject: (token: string) => Promise<{ id: string; name: string }>,
 ): Promise<
   { status: number; body: Record<string, string | boolean | string[]> }
-> => {
-  const parsed = projectGithubBodySchema.safeParse(parseJsonText(bodyText));
-  if (!parsed.success) {
-    return { status: 400, body: { error: "Invalid request" } };
-  }
-  const project = await resolveProject(parsed.data.token).catch(() => null);
-  if (!project) return { status: 400, body: { error: "Invalid token" } };
-  if (parsed.data.action === "get") {
-    const cfg = await getProjectGithubConfig(project.id);
-    return {
-      status: 200,
-      body: { configured: Boolean(cfg), githubRepo: cfg?.githubRepo ?? "" },
-    };
-  }
-  if (parsed.data.action === "delete") {
-    await deleteProjectGithubConfig(project.id);
-    return {
-      status: 200,
-      body: { ok: true, configured: false, githubRepo: "" },
-    };
-  }
-  return updateProjectGithub(
-    project,
-    parsed.data.githubToken ?? "",
-    parsed.data.githubRepo ?? "",
+> =>
+  withOwnedProject(
+    req,
+    () => {
+      const parsed = projectGithubBodySchema.safeParse(parseJsonText(bodyText));
+      return parsed.success ? parsed.data : null;
+    },
+    async (project, data) => {
+      if (data.action === "get") {
+        const cfg = await getProjectGithubConfig(project.id);
+        return {
+          status: 200,
+          body: { configured: Boolean(cfg), githubRepo: cfg?.githubRepo ?? "" },
+        };
+      }
+      if (data.action === "delete") {
+        await deleteProjectGithubConfig(project.id);
+        return {
+          status: 200,
+          body: { ok: true, configured: false, githubRepo: "" },
+        };
+      }
+      return updateProjectGithub(
+        project,
+        data.githubToken ?? "",
+        data.githubRepo ?? "",
+      );
+    },
   );
-};

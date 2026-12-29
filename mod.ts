@@ -11,6 +11,7 @@ const normalizeBaseUrl = (baseUrl?: string): string =>
 const postJson = async <input, output>(
   url: string,
   params: input,
+  authToken?: string,
 ): Promise<output> => {
   const controller = new AbortController();
   const timer = setTimeout(
@@ -25,7 +26,10 @@ const postJson = async <input, output>(
   );
   const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    },
     body: JSON.stringify(params),
     signal: controller.signal,
   }).finally(() => clearTimeout(timer));
@@ -35,11 +39,13 @@ const postJson = async <input, output>(
 };
 
 const client =
-  (baseUrl?: string) => <input, output>(params: input): Promise<output> =>
+  (baseUrl?: string, authToken?: string) =>
+  <input, output>(params: input): Promise<output> =>
     withRetry(
       2,
       500,
-      (p: input) => postJson<input, output>(normalizeBaseUrl(baseUrl), p),
+      (p: input) =>
+        postJson<input, output>(normalizeBaseUrl(baseUrl), p, authToken),
     )(params);
 
 export type SendEventPayload = {
@@ -193,14 +199,14 @@ export const createEventBatcher = ({
 };
 
 export const getAnomalies: (
-  payload: { token: string; baseUrl?: string },
-) => Promise<{ anomalies: Anomaly[] }> = ({ baseUrl, ...payload }) =>
-  client(baseUrl)({ endpoint: "getAnomalies", payload });
+  payload: { token: string; baseUrl?: string; authToken?: string },
+) => Promise<{ anomalies: Anomaly[] }> = ({ baseUrl, authToken, ...payload }) =>
+  client(baseUrl, authToken)({ endpoint: "getAnomalies", payload });
 
 export const getEventCounts: (
-  payload: { token: string; baseUrl?: string },
-) => Promise<{ events: EventCounts }> = ({ baseUrl, ...payload }) =>
-  client(baseUrl)({ endpoint: "getEventCounts", payload });
+  payload: { token: string; baseUrl?: string; authToken?: string },
+) => Promise<{ events: EventCounts }> = ({ baseUrl, authToken, ...payload }) =>
+  client(baseUrl, authToken)({ endpoint: "getEventCounts", payload });
 
 const hmacSha256Hex = async (
   secret: string,

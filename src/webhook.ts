@@ -4,6 +4,65 @@ import { withRetry } from "./retry.ts";
 
 export const webhookTimeoutMs = 5_000;
 
+const isPrivateOrReservedIpv4 = (host: string): boolean => {
+  const parts = host.split(".");
+  if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p))) {
+    return false;
+  }
+  const [a, b, c, d] = parts.map(Number);
+  if ([a, b, c, d].some((n) => n < 0 || n > 255)) return true;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
+  );
+};
+
+export const isSafeWebhookUrl = (rawUrl: string): boolean => {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(
+    /\.+$/,
+    "",
+  );
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host === "metadata" ||
+    /^(?:0x[0-9a-f]+|0[0-7]+|\d+)$/i.test(host) ||
+    isPrivateOrReservedIpv4(host)
+  ) {
+    return false;
+  }
+  if (host.includes(":")) {
+    return !(
+      host === "::" ||
+      host === "::1" ||
+      host.includes("%") ||
+      host.includes("::ffff:") ||
+      /^fe[89ab]/i.test(host) ||
+      /^f[cd]/i.test(host) ||
+      host.startsWith("ff")
+    );
+  }
+  return true;
+};
+
 const hmacSha256Hex = async (
   secret: string,
   message: string,
@@ -64,7 +123,11 @@ const fetchWithTimeout = (
       ),
     webhookTimeoutMs,
   );
-  return webhookFetch(url, { ...init, signal: controller.signal }).finally(
+  return webhookFetch(url, {
+    ...init,
+    redirect: "manual",
+    signal: controller.signal,
+  }).finally(
     () => clearTimeout(timer),
   );
 };
@@ -89,6 +152,9 @@ export const sendWebhook = async (
   anomaly: Anomaly,
   options?: WebhookOptions,
 ): Promise<Response> => {
+  if (!isSafeWebhookUrl(url)) {
+    throw new Error("Blocked unsafe webhook URL");
+  }
   const body = JSON.stringify(anomaly);
   const secret = options?.secret?.trim();
   if (!secret) {

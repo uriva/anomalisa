@@ -1,5 +1,7 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
+import { pipe } from "gamla";
 import type { Anomaly } from "./anomaly.ts";
+import { injectProjectLookup, injectVerifyUserToken } from "./db.ts";
 import type { AlertFeedbackRecord } from "./feedback.ts";
 import { createAlertFeedbackTokens } from "./feedback.ts";
 import {
@@ -16,6 +18,7 @@ import {
   renderNotFoundHtml,
   renderTokenFormHtml,
 } from "./investigate.ts";
+import { httpHandler } from "./server.ts";
 import { getTurso, initTursoSchema } from "./turso.ts";
 
 await initTursoSchema();
@@ -606,61 +609,150 @@ Deno.test("handleInvestigatePost prompts for repo selection when token sees mult
   }
 });
 
-Deno.test("handleProjectGithubRequest supports get, set, and delete for dashboard settings", async () => {
+Deno.test("handleProjectGithubRequest requires verified owner auth and supports get, set, and delete", async () => {
   await cleanupTestData();
-  const resolveProj = (tok: string) =>
-    tok === "proj-secret"
-      ? Promise.resolve({ id: testProjectId, name: "payments" })
-      : Promise.reject(new Error("Invalid token"));
-  try {
-    const initial = await handleProjectGithubRequest(
-      JSON.stringify({ token: "proj-secret", action: "get" }),
-      resolveProj,
-    );
-    assertEquals(initial, {
-      status: 200,
-      body: { configured: false, githubRepo: "" },
+  const sampleProject = {
+    id: testProjectId,
+    name: "payments",
+    token: "proj-secret",
+    owner: { id: "owner-user-1", email: "owner@example.com" },
+  };
+  const githubRequest = (body: string, bearer?: string) =>
+    new Request("https://anomalisa.uriv.me/project-github", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      },
+      body,
     });
 
-    await withGithubMock(
-      () =>
-        new Response(JSON.stringify({ full_name: "acme/payments" }), {
-          status: 200,
-        }),
-      async () => {
-        const saved = await handleProjectGithubRequest(
-          JSON.stringify({
-            token: "proj-secret",
+  try {
+    await pipe(
+      injectProjectLookup((tok) =>
+        Promise.resolve(tok === sampleProject.token ? sampleProject : null)
+      ),
+      injectVerifyUserToken((tok) =>
+        Promise.resolve(
+          tok === "owner-bearer"
+            ? sampleProject.owner
+            : tok === "attacker-bearer"
+            ? { id: "attacker-user-2", email: "attacker@example.com" }
+            : null,
+        )
+      ),
+    )(async () => {
+      const getBody = JSON.stringify({
+        token: sampleProject.token,
+        action: "get",
+      });
+      const initial = await handleProjectGithubRequest(
+        githubRequest(getBody, "owner-bearer"),
+        getBody,
+      );
+      assertEquals(initial, {
+        status: 200,
+        body: { configured: false, githubRepo: "" },
+      });
+
+      await withGithubMock(
+        () =>
+          new Response(JSON.stringify({ full_name: "acme/payments" }), {
+            status: 200,
+          }),
+        async () => {
+          const setBody = JSON.stringify({
+            token: sampleProject.token,
             action: "set",
             githubToken: "github_pat_abc",
             githubRepo: "https://github.com/acme/payments",
-          }),
-          resolveProj,
-        );
-        assertEquals(saved, {
-          status: 200,
-          body: { ok: true, configured: true, githubRepo: "acme/payments" },
-        });
-      },
-    );
+          });
+          const saved = await handleProjectGithubRequest(
+            githubRequest(setBody, "owner-bearer"),
+            setBody,
+          );
+          assertEquals(saved, {
+            status: 200,
+            body: { ok: true, configured: true, githubRepo: "acme/payments" },
+          });
+        },
+      );
 
-    const afterSet = await handleProjectGithubRequest(
-      JSON.stringify({ token: "proj-secret", action: "get" }),
-      resolveProj,
-    );
-    assertEquals(afterSet, {
-      status: 200,
-      body: { configured: true, githubRepo: "acme/payments" },
-    });
+      await withGithubMock(
+        () =>
+          new Response(
+            JSON.stringify([
+              { name: "secret-repo", full_name: "acme/secret-repo" },
+              { name: "other-private", full_name: "acme/other-private" },
+            ]),
+            { status: 200 },
+          ),
+        async (calls) => {
+          const enumPayload = JSON.stringify({
+            token: sampleProject.token,
+            action: "set",
+            githubRepo: "",
+          });
 
-    const deleted = await handleProjectGithubRequest(
-      JSON.stringify({ token: "proj-secret", action: "delete" }),
-      resolveProj,
-    );
-    assertEquals(deleted, {
-      status: 200,
-      body: { ok: true, configured: false, githubRepo: "" },
-    });
+          const unauthEnum = await httpHandler(githubRequest(enumPayload));
+          assertEquals(unauthEnum.status, 401);
+          assertEquals(await unauthEnum.json(), { error: "Unauthorized" });
+
+          const unauthGet = await httpHandler(githubRequest(getBody));
+          assertEquals(unauthGet.status, 401);
+
+          const unauthDelete = await httpHandler(
+            githubRequest(
+              JSON.stringify({ token: sampleProject.token, action: "delete" }),
+            ),
+          );
+          assertEquals(unauthDelete.status, 401);
+
+          const attackerEnum = await httpHandler(
+            githubRequest(enumPayload, "attacker-bearer"),
+          );
+          assertEquals(attackerEnum.status, 403);
+          assertEquals(await attackerEnum.json(), { error: "Forbidden" });
+
+          const attackerGet = await httpHandler(
+            githubRequest(getBody, "attacker-bearer"),
+          );
+          assertEquals(attackerGet.status, 403);
+
+          const attackerDelete = await httpHandler(
+            githubRequest(
+              JSON.stringify({ token: sampleProject.token, action: "delete" }),
+              "attacker-bearer",
+            ),
+          );
+          assertEquals(attackerDelete.status, 403);
+
+          assertEquals(calls.length, 0);
+        },
+      );
+
+      const afterSet = await handleProjectGithubRequest(
+        githubRequest(getBody, "owner-bearer"),
+        getBody,
+      );
+      assertEquals(afterSet, {
+        status: 200,
+        body: { configured: true, githubRepo: "acme/payments" },
+      });
+
+      const deleteBody = JSON.stringify({
+        token: sampleProject.token,
+        action: "delete",
+      });
+      const deleted = await handleProjectGithubRequest(
+        githubRequest(deleteBody, "owner-bearer"),
+        deleteBody,
+      );
+      assertEquals(deleted, {
+        status: 200,
+        body: { ok: true, configured: false, githubRepo: "" },
+      });
+    })();
   } finally {
     await cleanupTestData();
   }

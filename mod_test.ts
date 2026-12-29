@@ -670,13 +670,18 @@ const withStubbedFetch = async (
   }
 };
 
-Deno.test("SDK methods use default baseUrl and support custom baseUrl with trailing slash stripped", async () => {
-  const calls: { url: string; body: Record<string, unknown> }[] = [];
+Deno.test("SDK methods use default baseUrl, forward optional authToken, and strip trailing slash", async () => {
+  const calls: {
+    url: string;
+    auth: string | null;
+    body: Record<string, unknown>;
+  }[] = [];
 
   await withStubbedFetch(
     (input, init) => {
       calls.push({
         url: String(input),
+        auth: new Headers(init?.headers).get("authorization"),
         body: JSON.parse(String(init?.body ?? "{}")),
       });
       return Promise.resolve(
@@ -697,6 +702,7 @@ Deno.test("SDK methods use default baseUrl and support custom baseUrl with trail
       await getAnomalies({
         token: "tok",
         baseUrl: "https://selfhosted.example.com/",
+        authToken: "owner-session-token",
       });
       await getEventCounts({
         token: "tok",
@@ -707,21 +713,25 @@ Deno.test("SDK methods use default baseUrl and support custom baseUrl with trail
 
   assertEquals(calls.length, 4);
   assertEquals(calls[0].url, "https://anomalisa.uriv.me");
+  assertEquals(calls[0].auth, null);
   assertEquals(calls[0].body, {
     endpoint: "sendEvent",
     payload: { token: "tok", eventName: "signup" },
   });
   assertEquals(calls[1].url, "https://selfhosted.example.com");
+  assertEquals(calls[1].auth, null);
   assertEquals(calls[1].body, {
     endpoint: "sendEvent",
     payload: { token: "tok", userId: "u1", eventName: "purchase" },
   });
   assertEquals(calls[2].url, "https://selfhosted.example.com");
+  assertEquals(calls[2].auth, "Bearer owner-session-token");
   assertEquals(calls[2].body, {
     endpoint: "getAnomalies",
     payload: { token: "tok" },
   });
   assertEquals(calls[3].url, "https://selfhosted.example.com");
+  assertEquals(calls[3].auth, null);
   assertEquals(calls[3].body, {
     endpoint: "getEventCounts",
     payload: { token: "tok" },

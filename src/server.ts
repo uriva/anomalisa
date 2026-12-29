@@ -15,24 +15,23 @@ import {
   recordEvents,
 } from "./anomaly.ts";
 import {
+  authenticateRequest,
   getInstantClientConfig,
   lookupProjectById,
   lookupProjectByToken,
   renderAppHtml,
-  verifyUserToken,
+  withOwnedProject,
 } from "./db.ts";
 import {
   sendAdminNotification,
   sendAnomalyAlerts,
   sendQuotaNotification,
-  sendTestAnomalyAlert,
 } from "./email.ts";
 import { handleTestAnomalyRequest } from "./testAnomaly.ts";
 import {
   alreadyProErrorName,
   createBillingPortalSession,
   createCheckoutSession,
-  extractBearerToken,
   getBillingStatus,
   getProjectAlertSettings,
   handleProjectSettingsRequest,
@@ -59,7 +58,7 @@ import {
   type InvestigateResponse,
 } from "./investigate.ts";
 import { iconImageResponse, ogImageResponse } from "./og.ts";
-import { centerPageStyles, renderPage } from "./page.ts";
+import { centerPageStyles, escapeHtml, renderPage } from "./page.ts";
 import {
   guides,
   guidesLastmod,
@@ -159,10 +158,15 @@ const ingestProjectEvents = async (
       sendAdminNotification({
         subject:
           `[Anomalisa] First event received: ${project.name} (${project.owner.email})`,
-        html:
-          `<p>Project <strong>${project.name}</strong> (${project.owner.email}) received its very first event: <code>${first.eventName}</code>.</p><p>Token: <code>${project.token}</code><br>User ID: <code>${
-            first.userId ?? "none"
-          }</code></p>`,
+        html: `<p>Project <strong>${escapeHtml(project.name)}</strong> (${
+          escapeHtml(project.owner.email)
+        }) received its very first event: <code>${
+          escapeHtml(first.eventName)
+        }</code>.</p><p>Token: <code>${
+          escapeHtml(project.token)
+        }</code><br>User ID: <code>${
+          escapeHtml(first.userId ?? "none")
+        }</code></p>`,
         text:
           `Project '${project.name}' (${project.owner.email}) received its very first event: '${first.eventName}'. Token: ${project.token}, User ID: ${
             first.userId ?? "none"
@@ -184,8 +188,9 @@ const ingestProjectEvents = async (
     await Promise.all([
       sendAdminNotification({
         subject: `[Anomalisa] New user signup: ${project.owner.email}`,
-        html:
-          `<p>New user active on Anomalisa: <strong>${project.owner.email}</strong>.</p>`,
+        html: `<p>New user active on Anomalisa: <strong>${
+          escapeHtml(project.owner.email)
+        }</strong>.</p>`,
         text: `New user active on Anomalisa: ${project.owner.email}.`,
       }).catch(logError("send signup admin notification")),
       captureServerEvent(project.owner.email, "user_signup", {
@@ -203,25 +208,46 @@ const endpoints: ApiImplementation<null, Api> = {
     sendEvent: ({ token, eventName, userId, count }) =>
       ingestProjectEvents(token, [{ eventName, userId, count }]),
     sendEvents: ({ token, events }) => ingestProjectEvents(token, events),
-    getAnomalies: async ({ token }) => {
-      const project = await resolveProject(token);
-      return { anomalies: await getAnomalies(project.id) };
-    },
-    getEventCounts: async ({ token }) => {
-      const project = await resolveProject(token);
-      return { events: await getEventCounts(project.id) };
-    },
-    sendTestAnomaly: async ({ token }) => {
-      const project = await resolveProject(token);
-      await sendTestAnomalyAlert(project.owner.email, project.name, project.id);
-      await captureServerEvent(project.owner.email, "test_anomaly_sent", {
-        projectId: project.id,
-        projectName: project.name,
-      });
-      return { ok: true, sentTo: project.owner.email };
-    },
+    getAnomalies: () => Promise.reject(new Error("Unauthorized")),
+    getEventCounts: () => Promise.reject(new Error("Unauthorized")),
+    sendTestAnomaly: () => Promise.reject(new Error("Unauthorized")),
   },
 };
+
+const parseJsonBody = (
+  text: string,
+): { ok: true; value: ReturnType<typeof JSON.parse> } | { ok: false } => {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch (_) {
+    return { ok: false };
+  }
+};
+
+const parseTokenPayload = (payload: unknown) => {
+  const parsed = apiDefinition.getAnomalies.input.safeParse(payload);
+  return parsed.success && parsed.data.token.trim() ? parsed.data : null;
+};
+
+const handleGetAnomaliesRequest = (req: Request, payload: unknown) =>
+  withOwnedProject(
+    req,
+    () => parseTokenPayload(payload),
+    async (project) => ({
+      status: 200,
+      body: { anomalies: await getAnomalies(project.id) },
+    }),
+  );
+
+const handleGetEventCountsRequest = (req: Request, payload: unknown) =>
+  withOwnedProject(
+    req,
+    () => parseTokenPayload(payload),
+    async (project) => ({
+      status: 200,
+      body: { events: await getEventCounts(project.id) },
+    }),
+  );
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
@@ -313,9 +339,6 @@ const notFoundHtml = renderPage({
     </p>
   </main>`,
 });
-
-const authenticateRequest = (req: Request) =>
-  verifyUserToken(extractBearerToken(req));
 
 const handleBillingGet = async (req: Request) => {
   const user = await authenticateRequest(req);
@@ -578,10 +601,7 @@ const handlePost = async (req: Request, url: URL) => {
   }
 
   if (url.pathname === "/project-settings") {
-    const { status, body } = await handleProjectSettingsRequest(
-      bodyText,
-      resolveProject,
-    );
+    const { status, body } = await handleProjectSettingsRequest(req, bodyText);
     return jsonResponse(body, status);
   }
 
@@ -592,82 +612,91 @@ const handlePost = async (req: Request, url: URL) => {
   }
 
   if (url.pathname === "/project-github") {
-    const { status, body } = await handleProjectGithubRequest(
-      bodyText,
-      resolveProject,
-    );
+    const { status, body } = await handleProjectGithubRequest(req, bodyText);
     return jsonResponse(body, status);
   }
 
   if (url.pathname === "/api/test-anomaly") {
-    const { status, body } = await handleTestAnomalyRequest(
-      bodyText,
-      lookupProjectByToken,
-    );
+    const { status, body } = await handleTestAnomalyRequest(req, bodyText);
     return jsonResponse(body, status);
   }
 
   if (url.pathname === "/notify-signup") {
-    try {
-      const { email } = JSON.parse(bodyText);
-      if (typeof email === "string" && email.includes("@")) {
-        const isNew = await recordAdminNotificationOnce(
-          `signup:${email.toLowerCase()}`,
-        ).catch(() => false);
-        if (isNew) {
-          await Promise.all([
-            sendAdminNotification({
-              subject: `[Anomalisa] New user signup: ${email}`,
-              html:
-                `<p>New user signed up on Anomalisa: <strong>${email}</strong> at ${
-                  new Date().toISOString()
-                }.</p>`,
-              text: `New user signed up on Anomalisa: ${email} at ${
-                new Date().toISOString()
-              }.`,
-            }).catch(logError("send signup admin notification")),
-            captureServerEvent(email, "user_signup", { email }),
-          ]);
-        }
-        return jsonResponse({ ok: true });
-      }
-      return jsonResponse({ error: "Invalid email" }, 400);
-    } catch (_) {
-      return jsonResponse({ error: "Invalid JSON" }, 400);
+    const user = await authenticateRequest(req);
+    if (!user) return jsonResponse({ error: "Unauthorized" }, 401);
+    const email = user.email.trim();
+    const isNew = await recordAdminNotificationOnce(
+      `signup:${email.toLowerCase()}`,
+    ).catch(() => false);
+    if (isNew) {
+      await Promise.all([
+        sendAdminNotification({
+          subject: `[Anomalisa] New user signup: ${email}`,
+          html: `<p>New user signed up on Anomalisa: <strong>${
+            escapeHtml(email)
+          }</strong> at ${new Date().toISOString()}.</p>`,
+          text: `New user signed up on Anomalisa: ${email} at ${
+            new Date().toISOString()
+          }.`,
+        }).catch(logError("send signup admin notification")),
+        captureServerEvent(email, "user_signup", { email }),
+      ]);
     }
+    return jsonResponse({ ok: true });
   }
 
+  const parsedBody = parseJsonBody(bodyText);
+  if (!parsedBody.ok) {
+    return new Response(null, { status: 400, headers: corsHeaders });
+  }
+  const json = parsedBody.value;
   try {
-    const json = JSON.parse(bodyText);
     if (
       json?.endpoint === "sendEvent" &&
       isBotUserAgent(req.headers.get("user-agent") ?? "")
     ) {
       return new Response(JSON.stringify({}), { headers: corsHeaders });
     }
-    try {
-      return new Response(
-        JSON.stringify(await apiHandler(apiDefinition, endpoints, json)),
-        { headers: corsHeaders },
+    if (json?.endpoint === "sendTestAnomaly") {
+      const { status, body } = await handleTestAnomalyRequest(
+        req,
+        JSON.stringify(json.payload ?? {}),
       );
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        error.name === quotaExceededErrorName
-      ) {
-        return jsonResponse({ error: error.message }, 429);
-      }
-      if (
-        error instanceof Error &&
-        (error.name === "ValidationError" || error.message === "Invalid token")
-      ) {
-        return jsonResponse({ error: error.message }, 400);
-      }
-      console.error(error, json);
-      return new Response(null, { status: 500, headers: corsHeaders });
+      return jsonResponse(body, status);
     }
-  } catch (_) {
-    return new Response(null, { status: 400, headers: corsHeaders });
+    if (json?.endpoint === "getAnomalies") {
+      const { status, body } = await handleGetAnomaliesRequest(
+        req,
+        json.payload,
+      );
+      return jsonResponse(body, status);
+    }
+    if (json?.endpoint === "getEventCounts") {
+      const { status, body } = await handleGetEventCountsRequest(
+        req,
+        json.payload,
+      );
+      return jsonResponse(body, status);
+    }
+    return new Response(
+      JSON.stringify(await apiHandler(apiDefinition, endpoints, json)),
+      { headers: corsHeaders },
+    );
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === quotaExceededErrorName
+    ) {
+      return jsonResponse({ error: error.message }, 429);
+    }
+    if (
+      error instanceof Error &&
+      (error.name === "ValidationError" || error.message === "Invalid token")
+    ) {
+      return jsonResponse({ error: error.message }, 400);
+    }
+    console.error(error, json);
+    return new Response(null, { status: 500, headers: corsHeaders });
   }
 };
 

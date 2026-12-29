@@ -241,27 +241,29 @@ export const investigateUrl = (token: string) =>
 const feedbackHeaderContent = (
   rating: FeedbackRating | null,
   eventName: string,
-) =>
-  rating === "good"
+) => {
+  const safeEventName = escapeHtml(eventName);
+  return rating === "good"
     ? {
       icon: "✓",
       iconClass: "icon-good",
       title: "Marked as Good alert",
-      desc: `Recorded as a helpful alert for <code>${eventName}</code>.`,
+      desc: `Recorded as a helpful alert for <code>${safeEventName}</code>.`,
     }
     : rating === "bad"
     ? {
       icon: "✕",
       iconClass: "icon-bad",
       title: "Marked as Bad alert",
-      desc: `Recorded as a false alarm for <code>${eventName}</code>.`,
+      desc: `Recorded as a false alarm for <code>${safeEventName}</code>.`,
     }
     : {
       icon: "⚡",
       iconClass: "icon-neutral",
-      title: `Rate alert: ${eventName}`,
+      title: `Rate alert: ${safeEventName}`,
       desc: "Was this anomaly alert helpful or a false alarm?",
     };
+};
 
 const renderFeedbackHeader = (
   rating: FeedbackRating | null,

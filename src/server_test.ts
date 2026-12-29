@@ -1,5 +1,8 @@
 import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
+import { pipe } from "gamla";
+import { injectProjectLookup, injectVerifyUserToken } from "./db.ts";
 import { httpHandler } from "./server.ts";
+import { injectTursoFetch } from "./turso.ts";
 
 const requestMethod = (method: string) => (path: string) =>
   httpHandler(new Request(`https://anomalisa.uriv.me${path}`, { method }));
@@ -389,3 +392,51 @@ Deno.test("static routes succeed when TURSO_DATABASE_URL is unset", () =>
       }),
     );
   }));
+
+Deno.test("POST / returns 400 on invalid JSON and 500 on runtime Turso errors in getAnomalies/getEventCounts", async () => {
+  const invalidRes = await httpHandler(
+    new Request("https://anomalisa.uriv.me/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad",
+    }),
+  );
+  assertEquals(invalidRes.status, 400);
+
+  const project = {
+    id: "proj-err",
+    name: "Err App",
+    token: "tok-err",
+    owner: { id: "owner-1", email: "owner@example.com" },
+  };
+  await withEnv({
+    TURSO_DATABASE_URL: "https://turso.invalid",
+    TURSO_AUTH_TOKEN: "dummy",
+  })(() =>
+    pipe(
+      injectVerifyUserToken((t) =>
+        Promise.resolve(t === "owner-bearer" ? project.owner : null)
+      ),
+      injectProjectLookup((t) =>
+        Promise.resolve(t === project.token ? project : null)
+      ),
+      injectTursoFetch(() => Promise.reject(new Error("Turso unavailable"))),
+    )(async () => {
+      const makeRpcReq = (endpoint: string) =>
+        new Request("https://anomalisa.uriv.me/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer owner-bearer",
+          },
+          body: JSON.stringify({ endpoint, payload: { token: project.token } }),
+        });
+
+      const anomaliesRes = await httpHandler(makeRpcReq("getAnomalies"));
+      assertEquals(anomaliesRes.status, 500);
+
+      const countsRes = await httpHandler(makeRpcReq("getEventCounts"));
+      assertEquals(countsRes.status, 500);
+    })()
+  );
+});

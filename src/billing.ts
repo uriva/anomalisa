@@ -2,7 +2,8 @@ import { context } from "@uri/inject";
 import { empty, filter, map, nonempty, pipe, reduce } from "gamla";
 import { z } from "zod/v4";
 import { captureServerEvent } from "./analytics.ts";
-import type { ProjectWithOwner } from "./db.ts";
+import { extractBearerToken, withOwnedProject } from "./db.ts";
+export { extractBearerToken };
 import { getTurso, recordAdminNotificationOnce } from "./turso.ts";
 
 export type Plan = "free" | "pro";
@@ -111,11 +112,6 @@ const isAllowedOrigin = (raw: string): boolean => {
 
 const appOrigin = (candidate?: string): string =>
   candidate && isAllowedOrigin(candidate) ? candidate : defaultAppUrl;
-
-export const extractBearerToken = (req: Request): string => {
-  const header = req.headers.get("authorization") ?? "";
-  return header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-};
 
 export const currentMonthBucket = (nowMs = Date.now()): string =>
   new Date(nowMs).toISOString().slice(0, 7);
@@ -944,53 +940,57 @@ export const saveProjectAlertSettings = async (
 };
 
 const projectSettingsBodySchema = z.discriminatedUnion("action", [
-  z.object({ token: z.string(), action: z.literal("get") }),
+  z.object({ token: z.string().min(1), action: z.literal("get") }),
   z.object({
-    token: z.string(),
+    token: z.string().min(1),
     action: z.literal("set"),
     alertEmails: z.union([z.array(z.string()), z.string()]).optional(),
     webhookSecret: z.string().optional(),
   }),
 ]);
 
-export const handleProjectSettingsRequest = async (
+export const handleProjectSettingsRequest = (
+  req: Request,
   bodyText: string,
-  resolveProject: (token: string) => Promise<ProjectWithOwner>,
-): Promise<{ status: number; body: Record<string, unknown> }> => {
-  const parsed = projectSettingsBodySchema.safeParse(parseJsonSafe(bodyText));
-  if (!parsed.success) {
-    return { status: 400, body: { error: "Invalid request" } };
-  }
-  const project = await resolveProject(parsed.data.token).catch(() => null);
-  if (!project) return { status: 400, body: { error: "Invalid token" } };
-  const isPro =
-    (await resolveEffectivePlan(project.owner.id, project.owner.email)) ===
-      "pro";
-  if (parsed.data.action === "get") {
-    const settings = await getProjectAlertSettings(project.id);
-    return { status: 200, body: { ...settings, isPro } };
-  }
-  const existing = await getProjectAlertSettings(project.id);
-  const nextEmails = parsed.data.alertEmails !== undefined
-    ? parseAlertEmails(parsed.data.alertEmails)
-    : existing.alertEmails;
-  const nextSecret = parsed.data.webhookSecret !== undefined
-    ? parsed.data.webhookSecret.trim()
-    : existing.webhookSecret;
-  if (!isPro && (nonempty(nextEmails) || Boolean(nextSecret))) {
-    return { status: 403, body: { error: proFeatureRequiredError } };
-  }
-  await saveProjectAlertSettings(project.id, {
-    alertEmails: nextEmails,
-    webhookSecret: nextSecret,
-  });
-  return {
-    status: 200,
-    body: {
-      ok: true,
-      alertEmails: nextEmails,
-      webhookSecret: nextSecret,
-      isPro,
+): Promise<{ status: number; body: Record<string, unknown> }> =>
+  withOwnedProject(
+    req,
+    () => {
+      const parsed = projectSettingsBodySchema.safeParse(
+        parseJsonSafe(bodyText),
+      );
+      return parsed.success ? parsed.data : null;
     },
-  };
-};
+    async (project, data) => {
+      const isPro =
+        (await resolveEffectivePlan(project.owner.id, project.owner.email)) ===
+          "pro";
+      if (data.action === "get") {
+        const settings = await getProjectAlertSettings(project.id);
+        return { status: 200, body: { ...settings, isPro } };
+      }
+      const existing = await getProjectAlertSettings(project.id);
+      const nextEmails = data.alertEmails !== undefined
+        ? parseAlertEmails(data.alertEmails)
+        : existing.alertEmails;
+      const nextSecret = data.webhookSecret !== undefined
+        ? data.webhookSecret.trim()
+        : existing.webhookSecret;
+      if (!isPro && (nonempty(nextEmails) || Boolean(nextSecret))) {
+        return { status: 403, body: { error: proFeatureRequiredError } };
+      }
+      await saveProjectAlertSettings(project.id, {
+        alertEmails: nextEmails,
+        webhookSecret: nextSecret,
+      });
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          alertEmails: nextEmails,
+          webhookSecret: nextSecret,
+          isPro,
+        },
+      };
+    },
+  );

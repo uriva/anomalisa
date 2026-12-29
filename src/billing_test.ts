@@ -17,7 +17,11 @@ import {
   upsertUserSubscription,
   verifyStripeSignature,
 } from "./billing.ts";
-import { injectVerifyUserToken, type ProjectWithOwner } from "./db.ts";
+import {
+  injectProjectLookup,
+  injectVerifyUserToken,
+  type ProjectWithOwner,
+} from "./db.ts";
 import { injectEmailFetch, sendAnomalyAlerts } from "./email.ts";
 import { injectGithubFetch, saveProjectGithubConfig } from "./github.ts";
 import { httpHandler } from "./server.ts";
@@ -473,51 +477,148 @@ Deno.test("Pro feature gating restricts team emails, signed webhooks with retrie
     token: "tok-billing-1",
     owner: { id: testUserId, email: testEmail },
   };
-  const resolveMockProject = () => Promise.resolve(mockProject);
+  const ownerReq = (body: string) =>
+    new Request("https://anomalisa.uriv.me/project-settings", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer owner-user-token",
+        "Content-Type": "application/json",
+      },
+      body,
+    });
 
-  const freeEmailAttempt = await handleProjectSettingsRequest(
-    JSON.stringify({
+  await pipe(
+    injectProjectLookup((token) =>
+      Promise.resolve(token === mockProject.token ? mockProject : null)
+    ),
+    injectVerifyUserToken((token) =>
+      Promise.resolve(
+        token === "owner-user-token"
+          ? { id: testUserId, email: testEmail }
+          : token === "other-user-token"
+          ? { id: "other_user_id", email: "other@example.com" }
+          : null,
+      )
+    ),
+  )(async () => {
+    const freeEmailBody = JSON.stringify({
       token: mockProject.token,
       action: "set",
       alertEmails: ["teammate@example.com"],
-    }),
-    resolveMockProject,
-  );
-  assertEquals(freeEmailAttempt.status, 403);
-  assertEquals(freeEmailAttempt.body.error, proFeatureRequiredError);
+    });
+    const freeEmailAttempt = await handleProjectSettingsRequest(
+      ownerReq(freeEmailBody),
+      freeEmailBody,
+    );
+    assertEquals(freeEmailAttempt.status, 403);
+    assertEquals(freeEmailAttempt.body.error, proFeatureRequiredError);
 
-  const freeWebhookAttempt = await handleProjectSettingsRequest(
-    JSON.stringify({
+    const freeWebhookBody = JSON.stringify({
       token: mockProject.token,
       action: "set",
       webhookSecret: "whsec_my_secret",
-    }),
-    resolveMockProject,
-  );
-  assertEquals(freeWebhookAttempt.status, 403);
+    });
+    const freeWebhookAttempt = await handleProjectSettingsRequest(
+      ownerReq(freeWebhookBody),
+      freeWebhookBody,
+    );
+    assertEquals(freeWebhookAttempt.status, 403);
 
-  await upsertUserSubscription({
-    userId: testUserId,
-    email: testEmail,
-    plan: "pro",
-    status: "active",
-  });
+    await upsertUserSubscription({
+      userId: testUserId,
+      email: testEmail,
+      plan: "pro",
+      status: "active",
+    });
 
-  const proSave = await handleProjectSettingsRequest(
-    JSON.stringify({
+    const proSaveBody = JSON.stringify({
       token: mockProject.token,
       action: "set",
       alertEmails: ["teammate@example.com", "oncall@example.com"],
       webhookSecret: "whsec_my_secret",
-    }),
-    resolveMockProject,
-  );
-  assertEquals(proSave.status, 200);
-  assertEquals(proSave.body.alertEmails, [
-    "teammate@example.com",
-    "oncall@example.com",
-  ]);
-  assertEquals(proSave.body.webhookSecret, "whsec_my_secret");
+    });
+    const proSave = await handleProjectSettingsRequest(
+      ownerReq(proSaveBody),
+      proSaveBody,
+    );
+    assertEquals(proSave.status, 200);
+    assertEquals(proSave.body.alertEmails, [
+      "teammate@example.com",
+      "oncall@example.com",
+    ]);
+    assertEquals(proSave.body.webhookSecret, "whsec_my_secret");
+
+    const unauthGet = await httpHandler(
+      new Request("https://anomalisa.uriv.me/project-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: mockProject.token, action: "get" }),
+      }),
+    );
+    assertEquals(unauthGet.status, 401);
+    assertEquals(await unauthGet.json(), { error: "Unauthorized" });
+
+    const unauthSet = await httpHandler(
+      new Request("https://anomalisa.uriv.me/project-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: mockProject.token,
+          action: "set",
+          alertEmails: ["attacker@evil.com"],
+          webhookSecret: "whsec_hijacked",
+        }),
+      }),
+    );
+    assertEquals(unauthSet.status, 401);
+
+    const otherUserGet = await httpHandler(
+      new Request("https://anomalisa.uriv.me/project-settings", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer other-user-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ token: mockProject.token, action: "get" }),
+      }),
+    );
+    assertEquals(otherUserGet.status, 403);
+    assertEquals(await otherUserGet.json(), { error: "Forbidden" });
+
+    const otherUserSet = await httpHandler(
+      new Request("https://anomalisa.uriv.me/project-settings", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer other-user-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          token: mockProject.token,
+          action: "set",
+          alertEmails: ["attacker@evil.com"],
+          webhookSecret: "whsec_hijacked",
+        }),
+      }),
+    );
+    assertEquals(otherUserSet.status, 403);
+
+    const ownerGet = await httpHandler(
+      new Request("https://anomalisa.uriv.me/project-settings", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer owner-user-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ token: mockProject.token, action: "get" }),
+      }),
+    );
+    assertEquals(ownerGet.status, 200);
+    assertEquals(await ownerGet.json(), {
+      alertEmails: ["teammate@example.com", "oncall@example.com"],
+      webhookSecret: "whsec_my_secret",
+      isPro: true,
+    });
+  })();
 
   await saveProjectGithubConfig({
     projectId: testProjectId,

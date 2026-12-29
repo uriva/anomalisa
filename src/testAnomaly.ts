@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { captureServerEvent } from "./analytics.ts";
-import type { ProjectWithOwner } from "./db.ts";
+import { type ProjectWithOwner, withOwnedProject } from "./db.ts";
 import { sendTestAnomalyAlert } from "./email.ts";
 
 const testAnomalyBodySchema = z.object({
@@ -45,16 +45,15 @@ const sendForProject = ({
       },
     }));
 
-export const handleTestAnomalyRequest = async (
+export const handleTestAnomalyRequest = (
+  req: Request,
   bodyText: string,
-  lookupProject: (token: string) => Promise<ProjectWithOwner | null>,
-): Promise<TestAnomalyResult> => {
-  const parsed = testAnomalyBodySchema.safeParse(parseJsonText(bodyText));
-  if (!parsed.success) {
-    return { status: 400, body: { error: "Invalid request" } };
-  }
-  const project = await lookupProject(parsed.data.token).catch(() => null);
-  return project
-    ? await sendForProject(project)
-    : { status: 400, body: { error: "Invalid token" } };
-};
+): Promise<TestAnomalyResult> =>
+  withOwnedProject(
+    req,
+    () => {
+      const parsed = testAnomalyBodySchema.safeParse(parseJsonText(bodyText));
+      return parsed.success ? parsed.data : null;
+    },
+    (project) => sendForProject(project),
+  );

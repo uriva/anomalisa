@@ -27,6 +27,7 @@ import {
   sendAnomalyAlerts,
   sendQuotaNotification,
 } from "./email.ts";
+import { handleSetupSnippetRequest } from "./setupSnippet.ts";
 import { handleTestAnomalyRequest } from "./testAnomaly.ts";
 import {
   alreadyProErrorName,
@@ -641,6 +642,11 @@ const handlePost = async (req: Request, url: URL) => {
 
   if (url.pathname === "/api/test-anomaly") {
     const { status, body } = await handleTestAnomalyRequest(req, bodyText);
+    return jsonResponse(body, status);
+  }
+
+  if (url.pathname === "/api/send-setup-snippet") {
+    const { status, body } = await handleSetupSnippetRequest(req, bodyText);
     return jsonResponse(body, status);
   }
 

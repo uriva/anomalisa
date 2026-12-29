@@ -148,7 +148,133 @@ Deno.test("web/app.html sends authenticated Bearer headers on every admin, proje
   assertStringIncludes(script, 'fetch("/project-settings"');
   assertStringIncludes(script, 'fetch("/project-github"');
   assertStringIncludes(script, 'fetch("/api/test-anomaly"');
+  assertStringIncludes(script, 'fetch("/api/send-setup-snippet"');
   assertStringIncludes(script, 'fetch("/notify-signup"');
   assertStringIncludes(script, "headers: authHeaders()");
   assertStringIncludes(script, "headers: authHeaders(refreshToken)");
+});
+
+Deno.test("web/app.html quickstart includes TypeScript, Next.js, Cloudflare / Hono, Batching, and cURL tabs", async () => {
+  const html = await readAppHtml();
+  const snippetsBlock = extractSection(
+    html,
+    "const buildQuickstartSnippets =",
+    "const isIgnoredClientError =",
+  );
+  assert(snippetsBlock.length > 0, "Expected buildQuickstartSnippets block");
+  assertStringIncludes(snippetsBlock, "sendEvent");
+  assertStringIncludes(snippetsBlock, "next/server");
+  assertStringIncludes(snippetsBlock, "hono");
+  assertStringIncludes(snippetsBlock, "createEventBatcher");
+  assertStringIncludes(snippetsBlock, "sendEvents");
+  assertStringIncludes(snippetsBlock, "curl -X POST");
+
+  const tabsBlock = extractSection(
+    html,
+    '<div class="quickstart-tabs">',
+    '<div class="quickstart-code-wrap">',
+  );
+  assertStringIncludes(tabsBlock, ">TypeScript<");
+  assertStringIncludes(tabsBlock, ">Next.js<");
+  assertStringIncludes(tabsBlock, ">Cloudflare / Hono<");
+  assertStringIncludes(tabsBlock, ">Batching<");
+  assertStringIncludes(tabsBlock, ">cURL<");
+});
+
+Deno.test("web/app.html wires Email me this setup snippet button with /api/send-setup-snippet and PostHog event", async () => {
+  const html = await readAppHtml();
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadCharts =",
+  );
+  assertStringIncludes(detailBlock, 'id="email-quickstart"');
+  assertStringIncludes(detailBlock, "Email me this setup snippet");
+  assertStringIncludes(detailBlock, 'fetch("/api/send-setup-snippet"');
+  assertStringIncludes(detailBlock, '"setup_snippet_emailed"');
+
+  const fetchIdx = detailBlock.indexOf('fetch("/api/send-setup-snippet"');
+  assertStringIncludes(
+    detailBlock.slice(fetchIdx, fetchIdx + 160),
+    "headers: authHeaders()",
+  );
+});
+
+Deno.test("web/app.html login screen includes free-tier expectation and spam-folder hint", async () => {
+  const html = await readAppHtml();
+  const loginBlock = extractSection(
+    html,
+    "const renderLogin =",
+    "const renderProjectList =",
+  );
+  assertStringIncludes(
+    loginBlock,
+    "Free for 100,000 events/month, no credit card needed",
+  );
+  const codeSection = extractSection(
+    loginBlock,
+    'id="code-section"',
+    'id="login-msg"',
+  );
+  assertStringIncludes(codeSection.toLowerCase(), "spam");
+});
+
+Deno.test("web/app.html displays per-event baseline warm-up progress for events with fewer than 3 hourly buckets", async () => {
+  const html = await readAppHtml();
+  assertStringIncludes(html, "const minBaselineBuckets = 3;");
+  assertStringIncludes(html, "const baselineWarmupMessage =");
+  assertStringIncludes(html, "Baseline warming up:");
+  assertStringIncludes(
+    html,
+    "hourly buckets collected before anomaly alerts activate",
+  );
+  const loadChartsBlock = extractSection(
+    html,
+    "const loadCharts =",
+    "const loadAnomalies =",
+  );
+  assertStringIncludes(loadChartsBlock, "baselineWarmupMessage(");
+  assertStringIncludes(loadChartsBlock, "warmup-badge");
+
+  const helperSource = extractSection(
+    html,
+    "const minBaselineBuckets = 3;",
+    "const formatBucket =",
+  );
+  const evalWarmup = new Function(
+    "buckets",
+    `${helperSource}\nreturn baselineWarmupMessage(buckets);`,
+  );
+  assertEquals(evalWarmup([]), "");
+  assertEquals(evalWarmup([{ bucket: "2026-12-29T10", count: 0 }]), "");
+  assertEquals(
+    evalWarmup([{ bucket: "2026-12-29T10", count: 4 }]),
+    "Baseline warming up: 1 of 3 hourly buckets collected before anomaly alerts activate",
+  );
+  assertEquals(
+    evalWarmup([
+      { bucket: "2026-12-29T10", count: 4 },
+      { bucket: "2026-12-29T10", count: 2 },
+      { bucket: "2026-12-29T11", count: 1 },
+    ]),
+    "Baseline warming up: 2 of 3 hourly buckets collected before anomaly alerts activate",
+  );
+  assertEquals(
+    evalWarmup([
+      { bucket: "2026-12-29T10", count: 4 },
+      { bucket: "2026-12-29T11", count: 1 },
+      { bucket: "2026-12-29T12", count: 3 },
+    ]),
+    "",
+  );
+});
+
+Deno.test("web/app.html mobile media query (<= 680px) enforces >= 44px tap targets and prevents overflow", async () => {
+  const html = await readAppHtml();
+  const styleBlock = extractSection(html, "<style>", "</style>");
+  const idx = styleBlock.indexOf("@media (max-width: 680px)");
+  assert(idx !== -1, "Expected @media (max-width: 680px) in web/app.html");
+  const mediaBlock = styleBlock.slice(idx);
+  assertStringIncludes(mediaBlock, "min-height: 44px");
+  assertStringIncludes(mediaBlock, "overflow-x: auto");
 });

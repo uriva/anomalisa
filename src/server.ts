@@ -68,6 +68,7 @@ import {
   renderGuidePage,
   siteOrigin,
 } from "./guides.ts";
+import { calculatorUrl, renderCalculatorPage } from "./calculator.ts";
 
 const resolveProject = async (token: string) => {
   const project = await lookupProjectByToken(token);
@@ -411,6 +412,7 @@ ${
   [
     `${siteOrigin}/`,
     `${siteOrigin}/docs`,
+    calculatorUrl,
     `${siteOrigin}/guides`,
     ...guides.map(({ slug }) => guideUrl(slug)),
   ].map(renderSitemapUrl).join("\n")
@@ -522,6 +524,7 @@ Anomalisa counts events in hourly UTC buckets (\`YYYY-MM-DDTHH\`) and maintains 
 ## Links
 
 - [Homepage](https://anomalisa.uriv.me/): Product overview, quickstart, detection modes, pricing, and FAQ
+- [Calculator](${calculatorUrl}): Zero-login browser calculator for Welford + Poisson event anomaly detection and repeat-user dispersion-adjusted conversion drops
 - [Documentation](https://anomalisa.uriv.me/docs): Full SDK reference, HTTP API, detection math, and self-hosting guide
 - [Guides](https://anomalisa.uriv.me/guides): TypeScript integration guides and detection deep dives
 ${
@@ -594,6 +597,9 @@ const handleGet = async (req: Request, url: URL) => {
     );
   }
   const normalizedPath = normalizePathname(url.pathname);
+  if (normalizedPath === "/calculator") {
+    return htmlResponse(renderCalculatorPage());
+  }
   if (normalizedPath === "/guides") return htmlResponse(renderGuideIndex());
   if (normalizedPath.startsWith("/guides/")) {
     const guideHtml = renderGuidePage(normalizedPath.slice("/guides/".length));

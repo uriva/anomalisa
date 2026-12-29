@@ -340,13 +340,17 @@ Deno.test("sitemap.xml and llms.txt include /guides and all guide URLs", async (
   ]);
   const sitemap = await sitemapRes.text();
   const llms = await llmsRes.text();
+  assertStringIncludes(
+    sitemap,
+    "<loc>https://anomalisa.uriv.me/calculator</loc>",
+  );
   assertStringIncludes(sitemap, "<loc>https://anomalisa.uriv.me/guides</loc>");
   assertStringIncludes(sitemap, "<lastmod>2026-12-28</lastmod>");
   const urlBlocks = Array.from(
     sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g),
     (match) => match[1],
   );
-  assertEquals(urlBlocks.length, 3 + guideSlugs.length);
+  assertEquals(urlBlocks.length, 4 + guideSlugs.length);
   urlBlocks.forEach((block) =>
     assertStringIncludes(block, "<lastmod>2026-12-28</lastmod>")
   );

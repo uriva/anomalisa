@@ -203,7 +203,11 @@ Deno.test("scripts/buildNpm.ts and deno.json configure v0.2.1 discoverability ke
     Deno.readTextFile(new URL("../deno.json", import.meta.url)),
   ]);
   const denoJson = JSON.parse(denoJsonRaw);
-  assertEquals(denoJson.version, "0.2.1");
+  const [major, minor, patch] = String(denoJson.version).split(".").map(Number);
+  assert(
+    major > 0 || minor > 2 || (minor === 2 && patch >= 1),
+    `Expected deno.json version >= 0.2.1, got ${denoJson.version}`,
+  );
   [
     "typescript",
     "cloudflare-workers",

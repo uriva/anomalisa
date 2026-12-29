@@ -1,0 +1,307 @@
+import {
+  assert,
+  assertEquals,
+  assertFalse,
+  assertStringIncludes,
+} from "@std/assert";
+import {
+  analyzeConversionDrop,
+  analyzeEventCounts,
+  calculatorUrl,
+  conversionPresets,
+  countPresets,
+  parseConversionRows,
+  parseEventCounts,
+  renderCalculatorPage,
+} from "./calculator.ts";
+import { renderGuideIndex, renderGuidePage, siteOrigin } from "./guides.ts";
+import { httpHandler } from "./server.ts";
+
+const normalizeWhitespace = (value: string) =>
+  value.replace(/\s+/g, " ").trim();
+
+const extractPosthogSnippet = (html: string) => {
+  const match = html.match(
+    /<script>\s*!function \(t, e\) \{[\s\S]*?posthog\.init\([\s\S]*?\);\s*<\/script>/,
+  );
+  assert(match, "Expected PostHog init <script> block");
+  return normalizeWhitespace(match[0]);
+};
+
+const metaContent = (html: string, key: string): string => {
+  const match = html.match(
+    new RegExp(`<meta[^>]*(?:property|name)="${key}"[^>]*content="([^"]*)"`),
+  );
+  assert(match, `Missing meta tag for ${key}`);
+  return match[1];
+};
+
+type ParsedJsonLd = {
+  "@context"?: string;
+  "@type"?: string;
+  name?: string;
+  url?: string;
+  applicationCategory?: string;
+  itemListElement?: {
+    "@type": string;
+    position: number;
+    name: string;
+    item: string;
+  }[];
+};
+
+const parseJsonLdScripts = (html: string): ParsedJsonLd[] =>
+  Array.from(
+    html.matchAll(
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g,
+    ),
+    (match) => JSON.parse(match[1]),
+  );
+
+const forbiddenVendorNames = [
+  "turso",
+  "instantdb",
+  "forward email",
+  "forwardemail",
+  "deno deploy",
+  "agentmail",
+  "stripe",
+  "cloudflare",
+];
+
+Deno.test("parseEventCounts parses comma, space, and newline separated counts", () => {
+  assertEquals(parseEventCounts("10, 20, 30\n40 50\t60"), [
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+  ]);
+  assertEquals(parseEventCounts("  45, invalid, -3, 12.6, 0 "), [45, 13, 0]);
+  assertEquals(parseEventCounts(""), []);
+});
+
+Deno.test("analyzeEventCounts detects silent checkout drop via Welford + Poisson", () => {
+  const preset = countPresets.find((p) => p.id === "checkout-drop");
+  assert(preset, "Expected checkout-drop preset");
+  const result = analyzeEventCounts(parseEventCounts(preset.data));
+  assertEquals(result.verdict, "drop");
+  assert(result.baselineMean > 40, "Expected baseline mean > 40");
+  assert(result.baselineStdDev > 0, "Expected positive std dev");
+  assert(result.poissonP < 1e-3, "Expected Poisson p < 1e-3");
+  assert(result.zScore < -3, "Expected z-score < -3");
+  assert(result.flaggedIndices.includes(result.values.length - 1));
+});
+
+Deno.test("analyzeEventCounts detects API error spike via near-Poisson test", () => {
+  const preset = countPresets.find((p) => p.id === "api-error-spike");
+  assert(preset, "Expected api-error-spike preset");
+  const result = analyzeEventCounts(parseEventCounts(preset.data));
+  assertEquals(result.verdict, "spike");
+  assertEquals(result.overdispersed, false);
+  assert(result.poissonP < 1e-3, "Expected Poisson p < 1e-3");
+  assert(result.zScore > 3, "Expected z-score > 3");
+  assert(result.flaggedIndices.includes(result.values.length - 1));
+});
+
+Deno.test("analyzeEventCounts stays normal on noisy overdispersed traffic", () => {
+  const preset = countPresets.find((p) => p.id === "normal-noisy");
+  assert(preset, "Expected normal-noisy preset");
+  const result = analyzeEventCounts(parseEventCounts(preset.data));
+  assertEquals(result.verdict, "normal");
+  assertEquals(result.overdispersed, true);
+  assertEquals(result.flaggedIndices, []);
+});
+
+Deno.test("analyzeEventCounts handles cold-start burst and short warm-up baselines", () => {
+  const burst = analyzeEventCounts([0, 0, 7]);
+  assertEquals(burst.verdict, "spike");
+  assertEquals(burst.rule, "coldStart");
+
+  const warmup = analyzeEventCounts([10, 12]);
+  assertEquals(warmup.verdict, "normal");
+  assertEquals(warmup.rule, "warmup");
+});
+
+Deno.test("parseConversionRows parses CSV with optional headers or day labels", () => {
+  const parsed = parseConversionRows(
+    "exposures,conversions\n100,50\nDay 2,120,62\n80,95",
+  );
+  assertEquals(parsed, [
+    { label: "Day 1", exposures: 100, conversions: 50 },
+    { label: "Day 2", exposures: 120, conversions: 62 },
+    { label: "Day 3", exposures: 80, conversions: 80 },
+  ]);
+});
+
+Deno.test("analyzeConversionDrop distinguishes repeat-user false alarm from real broken signup flow", () => {
+  const stickyPreset = conversionPresets.find((p) => p.id === "sticky-repeat");
+  assert(stickyPreset, "Expected sticky-repeat preset");
+  const stickyResult = analyzeConversionDrop({
+    rows: parseConversionRows(stickyPreset.data),
+    repeatMultiplier: stickyPreset.repeatMultiplier,
+    recentWindowDays: stickyPreset.recentWindowDays,
+  });
+  assertEquals(stickyResult.naiveAlert, true);
+  assert(stickyResult.naiveZ <= -3.0, "Expected naive z <= -3.0");
+  assertEquals(stickyResult.adjustedAlert, false);
+  assert(stickyResult.adjustedZ > -3.0, "Expected adjusted z > -3.0");
+  assert(stickyResult.phi > 1, "Expected day-to-day overdispersion phi > 1");
+  assert(
+    stickyResult.deffBaseline > 1,
+    "Expected repeat-user design effect > 1",
+  );
+
+  const brokenPreset = conversionPresets.find((p) => p.id === "broken-signup");
+  assert(brokenPreset, "Expected broken-signup preset");
+  const brokenResult = analyzeConversionDrop({
+    rows: parseConversionRows(brokenPreset.data),
+    repeatMultiplier: brokenPreset.repeatMultiplier,
+    recentWindowDays: brokenPreset.recentWindowDays,
+  });
+  assertEquals(brokenResult.naiveAlert, true);
+  assertEquals(brokenResult.adjustedAlert, true);
+  assert(brokenResult.adjustedZ <= -3.0, "Expected adjusted z <= -3.0");
+  assert(brokenResult.absDrop >= 0.08, "Expected >= 8pp drop");
+  assert(brokenResult.relDrop >= 0.1, "Expected >= 10% relative drop");
+  assertEquals(brokenResult.sustainedDailyDrop, true);
+
+  const uniqueUsers = analyzeConversionDrop({
+    rows: parseConversionRows(stickyPreset.data),
+    repeatMultiplier: 1.0,
+    recentWindowDays: stickyPreset.recentWindowDays,
+  });
+  assertEquals(uniqueUsers.naiveZ, stickyResult.naiveZ);
+  assert(
+    Math.abs(stickyResult.adjustedZ) < Math.abs(uniqueUsers.adjustedZ),
+    "Higher repeat multiplier must shrink adjusted |z|",
+  );
+});
+
+Deno.test("GET and HEAD /calculator serve 200 SEO-ready page with valid JSON-LD, PostHog, and clean copy", async () => {
+  const [res, slashRes, headRes, indexHtml] = await Promise.all([
+    httpHandler(new Request("https://anomalisa.uriv.me/calculator")),
+    httpHandler(new Request("https://anomalisa.uriv.me/calculator/")),
+    httpHandler(
+      new Request("https://anomalisa.uriv.me/calculator", { method: "HEAD" }),
+    ),
+    Deno.readTextFile(new URL("../web/index.html", import.meta.url)),
+  ]);
+
+  assertEquals(res.status, 200);
+  assertEquals(slashRes.status, 200);
+  assertEquals(headRes.status, 200);
+  assertEquals(await headRes.text(), "");
+  assertStringIncludes(res.headers.get("content-type") ?? "", "text/html");
+
+  const html = await res.text();
+  assertEquals(html, renderCalculatorPage());
+  assertEquals(html.match(/[—–]/g), null, "Found em/en dash on /calculator");
+
+  const lower = html.toLowerCase();
+  forbiddenVendorNames.forEach((vendor) =>
+    assertFalse(
+      lower.includes(vendor),
+      `Found forbidden vendor name "${vendor}" on /calculator`,
+    )
+  );
+
+  assertStringIncludes(
+    html,
+    `<link rel="canonical" href="${calculatorUrl}" />`,
+  );
+  assertEquals(
+    metaContent(html, "twitter:image:alt"),
+    metaContent(html, "og:image:alt"),
+  );
+  assertEquals(metaContent(html, "og:url"), calculatorUrl);
+
+  const blocks = parseJsonLdScripts(html);
+  assertEquals(blocks.length, 2);
+  const [webApp, breadcrumb] = blocks;
+  assertEquals(webApp["@context"], "https://schema.org");
+  assertEquals(webApp["@type"], "WebApplication");
+  assertEquals(webApp.url, calculatorUrl);
+  assertEquals(breadcrumb["@context"], "https://schema.org");
+  assertEquals(breadcrumb["@type"], "BreadcrumbList");
+  assertEquals(breadcrumb.itemListElement, [
+    { "@type": "ListItem", position: 1, name: "Home", item: `${siteOrigin}/` },
+    {
+      "@type": "ListItem",
+      position: 2,
+      name: "Calculator",
+      item: calculatorUrl,
+    },
+  ]);
+
+  const levels = Array.from(html.matchAll(/<h([1-6])\b/g), (m) => Number(m[1]));
+  assertEquals(levels[0], 1);
+  levels.slice(1).forEach((level, index) =>
+    assert(
+      level <= levels[index] + 1,
+      `Heading level skipped from h${levels[index]} to h${level}`,
+    )
+  );
+
+  assertEquals(
+    extractPosthogSnippet(html),
+    extractPosthogSnippet(indexHtml),
+  );
+  [
+    "calculator_run",
+    "calculator_mode_switched",
+    "calculator_preset_loaded",
+    "calculator_share_copied",
+    "calculator_cta_clicked",
+  ].forEach((eventName) => assertStringIncludes(html, eventName));
+
+  assertStringIncludes(html, "Your data never leaves your browser");
+  assertStringIncludes(html, "Copy shareable link");
+  assertStringIncludes(html, "100,000 events/month");
+  assertStringIncludes(html, 'href="/app"');
+  assertStringIncludes(html, 'href="/docs"');
+  assertStringIncludes(html, "@media (max-width: 680px)");
+  assertStringIncludes(html, "min-height: 44px");
+
+  const scriptMatches = Array.from(
+    html.matchAll(/<script>([\s\S]*?)<\/script>/g),
+    (match) => match[1],
+  );
+  assert(scriptMatches.length >= 2, "Expected PostHog and calculator scripts");
+  scriptMatches.forEach((scriptSource) => {
+    const compiled = new Function(scriptSource);
+    assertEquals(typeof compiled, "function");
+  });
+});
+
+Deno.test("sitemap.xml, llms.txt, landing page, and guides link cleanly to /calculator", async () => {
+  const [sitemapRes, llmsRes, indexHtml] = await Promise.all([
+    httpHandler(new Request("https://anomalisa.uriv.me/sitemap.xml")),
+    httpHandler(new Request("https://anomalisa.uriv.me/llms.txt")),
+    Deno.readTextFile(new URL("../web/index.html", import.meta.url)),
+  ]);
+
+  const sitemap = await sitemapRes.text();
+  assertStringIncludes(sitemap, `<loc>${calculatorUrl}</loc>`);
+
+  const llms = await llmsRes.text();
+  assertStringIncludes(llms, calculatorUrl);
+
+  const navMatch = indexHtml.match(/<nav class="nav-links">([\s\S]*?)<\/nav>/);
+  assert(navMatch, "Expected top nav in web/index.html");
+  assertStringIncludes(
+    navMatch[1],
+    '<a href="/calculator" class="nav-link primary-only">Calculator</a>',
+  );
+
+  const playgroundMatch = indexHtml.match(
+    /<section class="section" id="playground">([\s\S]*?)<\/section>/,
+  );
+  assert(playgroundMatch, "Expected #playground section in web/index.html");
+  assertStringIncludes(playgroundMatch[1], 'href="/calculator"');
+
+  assertStringIncludes(renderGuideIndex(), 'href="/calculator"');
+  const guideHtml = renderGuidePage("conversion-drop-alerts") ?? "";
+  assertStringIncludes(guideHtml, 'href="/calculator"');
+});

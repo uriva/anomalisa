@@ -1620,6 +1620,7 @@ const renderCtaBox = (heading: string, description: string) =>
         <p>${renderRichText(description)}</p>
         <div class="cta-actions">
           <a class="btn btn-primary" href="/app" data-guide-cta="app">Open dashboard</a>
+          <a class="btn btn-secondary" href="/calculator" data-guide-cta="calculator">Try anomaly calculator</a>
           <a class="btn btn-secondary" href="/docs" data-guide-cta="docs">Read API docs</a>
         </div>
       </section>`;
@@ -1680,6 +1681,7 @@ const renderShell = ({
       <div class="logo"><a href="/">anomalisa</a><span class="logo-sub">guides</span></div>
       <nav class="topnav" aria-label="Primary navigation">
         <a href="/">Home</a>
+        <a href="/calculator">Calculator</a>
         <a href="/guides">Guides</a>
         <a href="/docs">Docs</a>
         <a href="/app">Dashboard</a>
@@ -1692,6 +1694,7 @@ ${body}
       <span>anomalisa</span>
       <div class="footer-links">
         <a href="/">Home</a>
+        <a href="/calculator">Calculator</a>
         <a href="/guides">Guides</a>
         <a href="/docs">Docs</a>
         <a href="/app">Dashboard</a>

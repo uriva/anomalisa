@@ -1590,8 +1590,8 @@
         gap: 0.5rem;
       }
       .nav-links {
-        gap: 0.75rem;
-        font-size: 0.8rem;
+        gap: 0.55rem;
+        font-size: 0.78rem;
         white-space: nowrap;
       }
       .nav-cta {
@@ -1671,6 +1671,7 @@
         </a>
         <nav class="nav-links">
           <a href="#pricing" class="nav-link">Pricing</a>
+          <a href="/calculator" class="nav-link primary-only">Calculator</a>
           <a href="/docs" class="nav-link primary-only">Docs</a>
           <a href="/guides" class="nav-link primary-only">Guides</a>
           <a
@@ -2051,6 +2052,13 @@ curl -X POST https://anomalisa.uriv.me \
                   stroke="currentColor" stroke-width="2">
                   <path d="M5 12h14M12 5l7 7-7 7" />
                 </svg>
+              </a>
+              <a
+                href="/calculator"
+                class="pg-cta-link"
+                data-pg-cta="calculator"
+              >
+                Paste your own data in the calculator -&gt;
               </a>
               <a
                 href="/guides/conversion-drop-alerts"
@@ -2638,6 +2646,7 @@ deno run --allow-net --allow-env --allow-read src/server.ts</pre>
           <span>anomalisa</span>
         </div>
         <div class="footer-links">
+          <a href="/calculator">Calculator</a>
           <a href="/docs">Docs</a>
           <a href="/guides">Guides</a>
           <a href="/app">App</a>

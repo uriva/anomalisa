@@ -465,6 +465,7 @@
     .quickstart-actions {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 0.4rem;
     }
     .listening-status {
@@ -593,6 +594,65 @@
       font-size: 0.84rem;
       margin-bottom: 1rem;
     }
+    .free-tier-note {
+      font-size: 0.82rem;
+      color: #94a3b8;
+      margin-bottom: 1.1rem;
+    }
+    .code-hint {
+      margin-top: 0.45rem;
+      font-size: 0.78rem;
+      color: #888;
+    }
+    .warmup-badge {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fde68a;
+      border-radius: 5px;
+      padding: 0.35rem 0.6rem;
+      font-size: 0.78rem;
+      margin-top: 0.45rem;
+    }
+    @media (max-width: 680px) {
+      body {
+        overflow-x: hidden;
+      }
+      .app-container {
+        padding: 1.25rem 0.85rem;
+      }
+      input,
+      button,
+      .btn-app,
+      .btn-secondary,
+      .btn-danger,
+      .btn-copy,
+      .btn-back,
+      .quickstart-tab {
+        min-height: 44px;
+      }
+      .quickstart-actions {
+        width: 100%;
+      }
+      .quickstart-actions button {
+        flex: 1 1 auto;
+      }
+      .quickstart-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .quickstart-tab {
+        flex: 0 0 auto;
+        white-space: nowrap;
+      }
+      .quickstart-code-wrap {
+        max-width: 100%;
+        overflow-x: auto;
+      }
+      .row > button {
+        flex: 1 1 auto;
+      }
+    }
     </style>
   </head>
   <body>
@@ -648,10 +708,11 @@
         payload: { token, userId: "user-1", eventName: "signup" },
       }).replaceAll("'", "'\\''");
       return {
+        ts: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "signup",\n});`,
+        nextjs: `// npm i anomalisa — app/api/signup/route.ts\nimport { NextResponse, after } from "next/server";\nimport { sendEvent } from "anomalisa";\n\nexport const POST = async (req: Request) => {\n  const { userId } = await req.json();\n  after(() =>\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: "signup",\n    }).catch(() => {}),\n  );\n  return NextResponse.json({ ok: true });\n};`,
+        edge: `// npm i anomalisa\nimport { Hono } from "hono";\nimport { sendEvent } from "anomalisa";\n\nconst app = new Hono();\n\napp.post("/api/signup", (c) => {\n  c.executionCtx.waitUntil(\n    sendEvent({\n      token: ${tokenJson},\n      userId: c.req.header("cf-ray") ?? "anon",\n      eventName: "signup",\n    }).catch(() => {}),\n  );\n  return c.json({ ok: true });\n});\n\nexport default app;`,
+        batching: `// npm i anomalisa\nimport { createEventBatcher, sendEvents } from "anomalisa";\n\nconst batcher = createEventBatcher({\n  token: ${tokenJson},\n  flushIntervalMs: 10_000,\n});\n\nbatcher.record("signup", "user-1");\nawait batcher.flush();\n\n// Or send a batch directly:\nawait sendEvents({\n  token: ${tokenJson},\n  events: [{ eventName: "signup", userId: "user-1", count: 1 }],\n});`,
         curl: `curl -X POST ${quickstartEndpointUrl()} \\\n  -H "Content-Type: application/json" \\\n  -d '${curlBody}'`,
-        js: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "signup",\n});`,
-        worker: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nexport default {\n  async fetch(req: Request, env: Env, ctx: ExecutionContext) {\n    ctx.waitUntil(sendEvent({\n      token: ${tokenJson},\n      userId: req.headers.get("cf-ray") ?? "anon",\n      eventName: "request",\n    }));\n    return new Response("ok");\n  },\n};`,
-        browser: `// npm i anomalisa\nimport { captureClientErrors } from "anomalisa";\n\ncaptureClientErrors({\n  token: ${tokenJson},\n});`,
       };
     };
 
@@ -729,6 +790,20 @@
         arr.map((b) => b.bucket)
       );
       return buckets.length > 0 ? buckets.sort().at(-1) : null;
+    };
+
+    const minBaselineBuckets = 3;
+    const countActiveBuckets = (buckets) =>
+      new Set(
+        (buckets ?? [])
+          .filter((b) => Number(b.count) > 0 && b.bucket)
+          .map((b) => b.bucket),
+      ).size;
+    const baselineWarmupMessage = (buckets) => {
+      const collected = countActiveBuckets(buckets);
+      return collected > 0 && collected < minBaselineBuckets
+        ? `Baseline warming up: ${collected} of ${minBaselineBuckets} hourly buckets collected before anomaly alerts activate`
+        : "";
     };
 
     const formatBucket = (bucket) => {
@@ -1027,11 +1102,12 @@
         </div>
         <div class="auth-card">
           <h2 style="margin-bottom:0.4rem">Sign in</h2>
-          <p class="muted" style="margin-bottom:1.25rem">${
+          <p class="muted" style="margin-bottom:0.45rem">${
         pendingUpgrade
           ? "Sign in to upgrade your account to Anomalisa Pro ($15/mo)."
           : "Enter your email to receive a 6-digit sign-in code. No password required."
       }</p>
+          <p class="free-tier-note">Free for 100,000 events/month, no credit card needed.</p>
           <div id="email-step">
             <form id="email-form">
               <label class="field-label" for="email">Email address</label>
@@ -1049,6 +1125,7 @@
                 <button class="btn-app" id="verify-code" type="submit">Verify</button>
               </div>
             </form>
+            <p class="code-hint">Didn't see the email? Check your spam or promotions folder.</p>
             <div style="margin-top:0.5rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:center">
               <button class="btn-back" id="resend-code" type="button">Resend code</button>
               <button class="btn-back" id="change-email" type="button">Use a different email</button>
@@ -1366,7 +1443,7 @@
       const cachedEvents = eventCountsCache[project.token];
       const hasCachedEvents = hasEvents(cachedEvents);
       const quickstartSnippets = buildQuickstartSnippets(project.token);
-      let activeQuickstartTab = "curl";
+      let activeQuickstartTab = "ts";
       let awaitingFirstEvent = false;
       let settingsExpanded = hasCachedEvents;
       let pollInFlight = false;
@@ -1446,6 +1523,7 @@
             <h2>Quickstart</h2>
             <div class="quickstart-actions">
               <button class="btn-app" id="send-test-event" type="button" style="padding:0.35rem 0.75rem;font-size:0.8rem">Send a test event</button>
+              <button class="btn-secondary" id="email-quickstart" type="button" style="padding:0.35rem 0.75rem;font-size:0.8rem">Email me this setup snippet</button>
               <button class="btn-copy" id="copy-quickstart" type="button">Copy</button>
             </div>
           </div>
@@ -1455,11 +1533,13 @@
             <span>Listening for your first event...</span>
           </div>
           <p class="muted" id="test-event-msg" style="margin-top:0.35rem"></p>
+          <p class="muted" id="email-quickstart-msg" role="status" aria-live="polite" style="margin-top:0.35rem"></p>
           <div class="quickstart-tabs">
-            <button class="quickstart-tab active" data-quickstart-tab="curl" type="button">curl</button>
-            <button class="quickstart-tab" data-quickstart-tab="js" type="button">TypeScript</button>
-            <button class="quickstart-tab" data-quickstart-tab="worker" type="button">Cloudflare Workers</button>
-            <button class="quickstart-tab" data-quickstart-tab="browser" type="button">Browser errors</button>
+            <button class="quickstart-tab active" data-quickstart-tab="ts" type="button">TypeScript</button>
+            <button class="quickstart-tab" data-quickstart-tab="nextjs" type="button">Next.js</button>
+            <button class="quickstart-tab" data-quickstart-tab="edge" type="button">Cloudflare / Hono</button>
+            <button class="quickstart-tab" data-quickstart-tab="batching" type="button">Batching</button>
+            <button class="quickstart-tab" data-quickstart-tab="curl" type="button">cURL</button>
           </div>
           <div class="quickstart-code-wrap">
             <pre class="quickstart-code" id="quickstart-code"></pre>
@@ -1601,6 +1681,51 @@
             });
           },
         );
+      });
+
+      const emailQuickstartBtn = document.getElementById("email-quickstart");
+      emailQuickstartBtn.addEventListener("click", async () => {
+        const msg = document.getElementById("email-quickstart-msg");
+        const idleLabel = "Email me this setup snippet";
+        emailQuickstartBtn.disabled = true;
+        emailQuickstartBtn.textContent = "Sending...";
+        if (msg) msg.textContent = "";
+        try {
+          const res = await fetch("/api/send-setup-snippet", {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({ token: project.token }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            if (msg) {
+              msg.textContent = data.error || "Failed to email setup snippet";
+            }
+            emailQuickstartBtn.textContent = idleLabel;
+            return;
+          }
+          window.posthog?.capture("setup_snippet_emailed", {
+            projectId: project.id,
+            tab: activeQuickstartTab,
+          });
+          if (msg) {
+            msg.textContent = `Setup snippet emailed to ${data.sentTo}!`;
+          }
+          emailQuickstartBtn.textContent = "Sent!";
+          setTimeout(() => {
+            if (emailQuickstartBtn.isConnected) {
+              emailQuickstartBtn.textContent = idleLabel;
+            }
+          }, 2500);
+        } catch (e) {
+          captureClientError(e, { action: "email_setup_snippet" });
+          if (msg) msg.textContent = e.message || "Failed to email setup snippet";
+          emailQuickstartBtn.textContent = idleLabel;
+        } finally {
+          if (emailQuickstartBtn.isConnected) {
+            emailQuickstartBtn.disabled = false;
+          }
+        }
       });
 
       document.querySelectorAll(".quickstart-tab").forEach((tabBtn) => {
@@ -1775,6 +1900,7 @@
 
         chartsEl.innerHTML = names.map((name) => {
           const total = events[name].reduce((s, b) => s + b.count, 0);
+          const warmup = baselineWarmupMessage(events[name]);
           return `
           <div class="chart-container">
             <div class="chart-label">
@@ -1791,6 +1917,7 @@
           }</span>
               <span>now</span>
             </div>
+            ${warmup ? `<div class="warmup-badge">${escapeHtml(warmup)}</div>` : ""}
           </div>
         `;
         }).join("");

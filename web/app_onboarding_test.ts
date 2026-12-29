@@ -57,8 +57,8 @@ Deno.test("web/app.html places pre-filled quickstart card above project settings
     "Expected quickstart card above Webhook, Team, and GitHub settings",
   );
 
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="ts"');
   assertStringIncludes(detailBlock, 'data-quickstart-tab="curl"');
-  assertStringIncludes(detailBlock, 'data-quickstart-tab="js"');
   assertStringIncludes(detailBlock, 'id="copy-quickstart"');
   assertStringIncludes(detailBlock, '"quickstart_snippet_copied"');
   assertStringIncludes(detailBlock, "Send Test Anomaly");
@@ -203,21 +203,25 @@ Deno.test("web/app.html collapses advanced settings sections inside details when
   assertStringIncludes(detailBlock, 'hasCachedEvents ? " open" : ""');
 });
 
-Deno.test("web/app.html includes curl, TypeScript, Cloudflare Workers, and Browser errors quickstart tabs", async () => {
+Deno.test("web/app.html includes TypeScript, Next.js, Cloudflare / Hono, Batching, and cURL quickstart tabs", async () => {
   const html = await readAppHtml();
   const detailBlock = extractSection(
     html,
     "const renderProjectDetail =",
     "const loadCharts =",
   );
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="ts"');
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="nextjs"');
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="edge"');
+  assertStringIncludes(detailBlock, 'data-quickstart-tab="batching"');
   assertStringIncludes(detailBlock, 'data-quickstart-tab="curl"');
-  assertStringIncludes(detailBlock, 'data-quickstart-tab="js"');
-  assertStringIncludes(detailBlock, 'data-quickstart-tab="worker"');
-  assertStringIncludes(detailBlock, 'data-quickstart-tab="browser"');
   assertStringIncludes(detailBlock, "TypeScript");
-  assertStringIncludes(detailBlock, "Cloudflare Workers");
-  assertStringIncludes(detailBlock, "Browser errors");
-  assertStringIncludes(html, "captureClientErrors");
+  assertStringIncludes(detailBlock, "Next.js");
+  assertStringIncludes(detailBlock, "Cloudflare / Hono");
+  assertStringIncludes(detailBlock, "Batching");
+  assertStringIncludes(detailBlock, "cURL");
+  assertStringIncludes(html, "createEventBatcher");
+  assertStringIncludes(html, "sendEvents");
   assertStringIncludes(html, "waitUntil");
 });
 

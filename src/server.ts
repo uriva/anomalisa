@@ -429,11 +429,13 @@ npm i anomalisa
 # or: deno add npm:anomalisa
 \`\`\`
 
-Send events, inspect anomalies or hourly counts, capture browser errors, and verify signed webhook alerts:
+Send single or batched events, inspect anomalies or hourly counts with owner authentication, capture browser errors, and verify signed webhook alerts:
 
 \`\`\`ts
 import {
   sendEvent,
+  sendEvents,
+  createEventBatcher,
   getAnomalies,
   getEventCounts,
   verifyWebhookSignature,
@@ -446,8 +448,26 @@ await sendEvent({
   eventName: "purchase",
 });
 
-const { anomalies } = await getAnomalies({ token: "your-project-token" });
-const { events } = await getEventCounts({ token: "your-project-token" });
+await sendEvents({
+  token: "your-project-token",
+  events: [
+    { eventName: "purchase", userId: "user-123" },
+    { eventName: "api_request", count: 10 },
+  ],
+});
+
+const batcher = createEventBatcher({ token: "your-project-token" });
+batcher.record("api_request", "user-123");
+await batcher.stop();
+
+const { anomalies } = await getAnomalies({
+  token: "your-project-token",
+  authToken: process.env.ANOMALISA_AUTH_TOKEN ?? "",
+});
+const { events } = await getEventCounts({
+  token: "your-project-token",
+  authToken: process.env.ANOMALISA_AUTH_TOKEN ?? "",
+});
 
 const valid = await verifyWebhookSignature({
   payload: rawBody,
@@ -459,9 +479,11 @@ captureClientErrors({ token: "your-project-token" });
 \`\`\`
 
 Verified SDK exports (\`mod.ts\`):
-- \`sendEvent({ token, eventName, userId?, baseUrl? })\` -> \`Promise<Record<string, never>>\`
-- \`getAnomalies({ token, baseUrl? })\` -> \`Promise<{ anomalies: Anomaly[] }>\`
-- \`getEventCounts({ token, baseUrl? })\` -> \`Promise<{ events: Record<string, { bucket: string, count: number }[]> }>\`
+- \`sendEvent({ token, eventName, userId?, count?, baseUrl? })\` -> \`Promise<Record<string, never>>\`
+- \`sendEvents({ token, events, baseUrl? })\` -> \`Promise<Record<string, never>>\` (1 to 500 \`{ eventName, userId?, count? }\` items per call)
+- \`createEventBatcher({ token, baseUrl?, flushIntervalMs?, maxBatchSize?, maxPendingEvents?, onError?, send? })\` -> \`{ record, flush, stop }\` (coalesces counts per \`(eventName, userId)\` in memory and flushes via \`sendEvents\`)
+- \`getAnomalies({ token, authToken, baseUrl? })\` -> \`Promise<{ anomalies: Anomaly[] }>\` (requires owner session \`Authorization: Bearer <authToken>\`; returns 401 without valid owner auth)
+- \`getEventCounts({ token, authToken, baseUrl? })\` -> \`Promise<{ events: Record<string, { bucket: string, count: number }[]> }>\` (requires owner session \`Authorization: Bearer <authToken>\`; returns 401 without valid owner auth)
 - \`verifyWebhookSignature({ payload, signature, secret })\` -> \`Promise<boolean>\` (verifies \`X-Anomalisa-Signature: t=<unix>,v1=<hmac_sha256_hex>\`)
 - \`captureClientErrors({ token, userId?, baseUrl? })\` -> \`(eventName: string) => void\`
 
@@ -476,9 +498,10 @@ curl -X POST https://anomalisa.uriv.me \\
 \`\`\`
 
 Supported RPC endpoints:
-- \`sendEvent\`: \`{ token: string, eventName: string, userId?: string }\` -> \`{}\`
-- \`getAnomalies\`: \`{ token: string }\` -> \`{ anomalies: Anomaly[] }\`
-- \`getEventCounts\`: \`{ token: string }\` -> \`{ events: Record<string, { bucket: string, count: number }[]> }\`
+- \`sendEvent\`: \`{ token: string, eventName: string, userId?: string, count?: number }\` -> \`{}\` (public project ingest token)
+- \`sendEvents\`: \`{ token: string, events: { eventName: string, userId?: string, count?: number }[] }\` -> \`{}\` (public project ingest token, 1 to 500 items)
+- \`getAnomalies\`: \`{ token: string }\` -> \`{ anomalies: Anomaly[] }\` (requires \`Authorization: Bearer <authToken>\` owner session header)
+- \`getEventCounts\`: \`{ token: string }\` -> \`{ events: Record<string, { bucket: string, count: number }[]> }\` (requires \`Authorization: Bearer <authToken>\` owner session header)
 
 ## Detection Modes
 

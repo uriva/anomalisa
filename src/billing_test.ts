@@ -1,6 +1,10 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import { injectDecisionModel } from "@uriv/chaff";
 import { pipe } from "gamla";
+import {
+  type AnalyticsProperties,
+  injectCaptureServerEvent,
+} from "./analytics.ts";
 import type { Anomaly } from "./anomaly.ts";
 import {
   alreadyProError,
@@ -74,9 +78,32 @@ const cleanupBillingTestData = async () => {
         sql: "DELETE FROM email_rate_limits WHERE to_email = ?;",
         args: [testEmail],
       },
+      {
+        sql: "DELETE FROM admin_notifications WHERE key IN (?, ?);",
+        args: [
+          "pro_upgraded:cs_test_anomalisa_123",
+          "pro_upgraded:cs_live_1",
+        ],
+      },
     ],
     "write",
   );
+};
+
+type CapturedBillingAnalytics = {
+  distinctId: string;
+  event: string;
+  properties?: AnalyticsProperties;
+};
+
+const makeBillingAnalyticsRecorder = (events: CapturedBillingAnalytics[]) =>
+(
+  distinctId: string,
+  event: string,
+  properties?: AnalyticsProperties,
+): Promise<void> => {
+  events.push({ distinctId, event, properties });
+  return Promise.resolve();
 };
 
 const makeStripeSig = async (
@@ -107,6 +134,7 @@ const withEnv = async (
 Deno.test("billing endpoints require auth and create Stripe checkout, sync, and portal sessions", async () => {
   await cleanupBillingTestData();
   const stripeCalls: { url: string; method: string; body: string }[] = [];
+  const analyticsEvents: CapturedBillingAnalytics[] = [];
 
   await withEnv(
     {
@@ -115,6 +143,7 @@ Deno.test("billing endpoints require auth and create Stripe checkout, sync, and 
     },
     async () => {
       await pipe(
+        injectCaptureServerEvent(makeBillingAnalyticsRecorder(analyticsEvents)),
         injectVerifyUserToken((token) =>
           Promise.resolve(
             token === "valid-user-token"
@@ -131,7 +160,8 @@ Deno.test("billing endpoints require auth and create Stripe checkout, sync, and 
               new Response(
                 JSON.stringify({
                   id: "cs_test_anomalisa_123",
-                  url: "https://checkout.stripe.com/c/pay/cs_test_anomalisa_123",
+                  url:
+                    "https://checkout.stripe.com/c/pay/cs_test_anomalisa_123",
                 }),
                 { status: 200 },
               ),
@@ -266,6 +296,10 @@ Deno.test("billing endpoints require auth and create Stripe checkout, sync, and 
           portalData.url,
           "https://billing.stripe.com/p/session/test_portal",
         );
+        assertEquals(
+          analyticsEvents.map((e) => e.event),
+          ["checkout_started", "pro_upgraded"],
+        );
       })();
     },
   );
@@ -274,144 +308,155 @@ Deno.test("billing endpoints require auth and create Stripe checkout, sync, and 
 
 Deno.test("Stripe webhook verifies HMAC signature, ignores unrelated products, and syncs subscription lifecycle", async () => {
   await cleanupBillingTestData();
+  const analyticsEvents: CapturedBillingAnalytics[] = [];
 
-  await withEnv({ STRIPE_WEBHOOK_SECRET: testWebhookSecret }, async () => {
-    const staleSig = await makeStripeSig(
-      "{}",
-      testWebhookSecret,
-      Math.floor(Date.now() / 1000) - 600,
-    );
-    assertEquals(
-      await verifyStripeSignature("{}", staleSig, testWebhookSecret),
-      false,
-    );
-
-    const badSigRes = await httpHandler(
-      new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
-        method: "POST",
-        headers: { "stripe-signature": "t=123,v1=deadbeef" },
-        body: "{}",
-      }),
-    );
-    assertEquals(badSigRes.status, 400);
-
-    const unrelatedBody = JSON.stringify({
-      type: "checkout.session.completed",
-      data: {
-        object: {
-          id: "cs_other",
-          customer: "cus_other",
-          subscription: "sub_other",
-          metadata: { product: "other-app", userId: testUserId },
-        },
-      },
-    });
-    const unrelatedRes = await httpHandler(
-      new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
-        method: "POST",
-        headers: {
-          "stripe-signature": await makeStripeSig(
-            unrelatedBody,
+  await withEnv(
+    { STRIPE_WEBHOOK_SECRET: testWebhookSecret },
+    () =>
+      injectCaptureServerEvent(makeBillingAnalyticsRecorder(analyticsEvents))(
+        async () => {
+          const staleSig = await makeStripeSig(
+            "{}",
             testWebhookSecret,
-          ),
-        },
-        body: unrelatedBody,
-      }),
-    );
-    assertEquals(unrelatedRes.status, 200);
-    assertEquals((await unrelatedRes.json()).ignored, true);
-    assertEquals(await getUserSubscription(testUserId), null);
+            Math.floor(Date.now() / 1000) - 600,
+          );
+          assertEquals(
+            await verifyStripeSignature("{}", staleSig, testWebhookSecret),
+            false,
+          );
 
-    const completedBody = JSON.stringify({
-      type: "checkout.session.completed",
-      data: {
-        object: {
-          id: "cs_live_1",
-          customer: "cus_live_1",
-          subscription: "sub_live_1",
-          metadata: {
-            product: stripeProductTag,
-            userId: testUserId,
-            email: testEmail,
-            plan: "pro",
-          },
-        },
-      },
-    });
-    const completedRes = await httpHandler(
-      new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
-        method: "POST",
-        headers: {
-          "stripe-signature": await makeStripeSig(
-            completedBody,
-            testWebhookSecret,
-          ),
-        },
-        body: completedBody,
-      }),
-    );
-    assertEquals(completedRes.status, 200);
-    const afterComplete = await getUserSubscription(testUserId);
-    assertEquals(afterComplete?.plan, "pro");
-    assertEquals(afterComplete?.stripeCustomerId, "cus_live_1");
-    assertEquals(afterComplete?.stripeSubscriptionId, "sub_live_1");
+          const badSigRes = await httpHandler(
+            new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
+              method: "POST",
+              headers: { "stripe-signature": "t=123,v1=deadbeef" },
+              body: "{}",
+            }),
+          );
+          assertEquals(badSigRes.status, 400);
 
-    const updatedBody = JSON.stringify({
-      type: "customer.subscription.updated",
-      data: {
-        object: {
-          id: "sub_live_1",
-          customer: "cus_live_1",
-          status: "active",
-          current_period_end: 1850000000,
-          cancel_at_period_end: true,
-        },
-      },
-    });
-    const updatedRes = await httpHandler(
-      new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
-        method: "POST",
-        headers: {
-          "stripe-signature": await makeStripeSig(
-            updatedBody,
-            testWebhookSecret,
-          ),
-        },
-        body: updatedBody,
-      }),
-    );
-    assertEquals(updatedRes.status, 200);
-    const afterUpdate = await getUserSubscription(testUserId);
-    assertEquals(afterUpdate?.currentPeriodEnd, 1850000000 * 1000);
-    assertEquals(afterUpdate?.cancelAtPeriodEnd, true);
+          const unrelatedBody = JSON.stringify({
+            type: "checkout.session.completed",
+            data: {
+              object: {
+                id: "cs_other",
+                customer: "cus_other",
+                subscription: "sub_other",
+                metadata: { product: "other-app", userId: testUserId },
+              },
+            },
+          });
+          const unrelatedRes = await httpHandler(
+            new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
+              method: "POST",
+              headers: {
+                "stripe-signature": await makeStripeSig(
+                  unrelatedBody,
+                  testWebhookSecret,
+                ),
+              },
+              body: unrelatedBody,
+            }),
+          );
+          assertEquals(unrelatedRes.status, 200);
+          assertEquals((await unrelatedRes.json()).ignored, true);
+          assertEquals(await getUserSubscription(testUserId), null);
 
-    const deletedBody = JSON.stringify({
-      type: "customer.subscription.deleted",
-      data: {
-        object: {
-          id: "sub_live_1",
-          customer: "cus_live_1",
-          status: "canceled",
+          const completedBody = JSON.stringify({
+            type: "checkout.session.completed",
+            data: {
+              object: {
+                id: "cs_live_1",
+                customer: "cus_live_1",
+                subscription: "sub_live_1",
+                metadata: {
+                  product: stripeProductTag,
+                  userId: testUserId,
+                  email: testEmail,
+                  plan: "pro",
+                },
+              },
+            },
+          });
+          const completedRes = await httpHandler(
+            new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
+              method: "POST",
+              headers: {
+                "stripe-signature": await makeStripeSig(
+                  completedBody,
+                  testWebhookSecret,
+                ),
+              },
+              body: completedBody,
+            }),
+          );
+          assertEquals(completedRes.status, 200);
+          const afterComplete = await getUserSubscription(testUserId);
+          assertEquals(afterComplete?.plan, "pro");
+          assertEquals(afterComplete?.stripeCustomerId, "cus_live_1");
+          assertEquals(afterComplete?.stripeSubscriptionId, "sub_live_1");
+
+          const updatedBody = JSON.stringify({
+            type: "customer.subscription.updated",
+            data: {
+              object: {
+                id: "sub_live_1",
+                customer: "cus_live_1",
+                status: "active",
+                current_period_end: 1850000000,
+                cancel_at_period_end: true,
+              },
+            },
+          });
+          const updatedRes = await httpHandler(
+            new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
+              method: "POST",
+              headers: {
+                "stripe-signature": await makeStripeSig(
+                  updatedBody,
+                  testWebhookSecret,
+                ),
+              },
+              body: updatedBody,
+            }),
+          );
+          assertEquals(updatedRes.status, 200);
+          const afterUpdate = await getUserSubscription(testUserId);
+          assertEquals(afterUpdate?.currentPeriodEnd, 1850000000 * 1000);
+          assertEquals(afterUpdate?.cancelAtPeriodEnd, true);
+
+          const deletedBody = JSON.stringify({
+            type: "customer.subscription.deleted",
+            data: {
+              object: {
+                id: "sub_live_1",
+                customer: "cus_live_1",
+                status: "canceled",
+              },
+            },
+          });
+          const deletedRes = await httpHandler(
+            new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
+              method: "POST",
+              headers: {
+                "stripe-signature": await makeStripeSig(
+                  deletedBody,
+                  testWebhookSecret,
+                ),
+              },
+              body: deletedBody,
+            }),
+          );
+          assertEquals(deletedRes.status, 200);
+          const afterDelete = await getBillingStatus(testUserId, testEmail);
+          assertEquals(afterDelete.plan, "free");
+          assertEquals(afterDelete.status, "canceled");
+          assertEquals(
+            analyticsEvents.map((e) => e.event),
+            ["pro_upgraded"],
+          );
         },
-      },
-    });
-    const deletedRes = await httpHandler(
-      new Request("https://anomalisa.uriv.me/api/stripe/webhook", {
-        method: "POST",
-        headers: {
-          "stripe-signature": await makeStripeSig(
-            deletedBody,
-            testWebhookSecret,
-          ),
-        },
-        body: deletedBody,
-      }),
-    );
-    assertEquals(deletedRes.status, 200);
-    const afterDelete = await getBillingStatus(testUserId, testEmail);
-    assertEquals(afterDelete.plan, "free");
-    assertEquals(afterDelete.status, "canceled");
-  });
+      )(),
+  );
 
   await cleanupBillingTestData();
 });
@@ -421,7 +466,8 @@ Deno.test("monthly quota enforces 100k events/mo on Free and 1M events/mo on Pro
   const month = currentMonthBucket();
 
   await getTurso().execute({
-    sql: `INSERT INTO monthly_usage (user_id, month_bucket, count, updated_at) VALUES (?, ?, ?, ?);`,
+    sql:
+      `INSERT INTO monthly_usage (user_id, month_bucket, count, updated_at) VALUES (?, ?, ?, ?);`,
     args: [testUserId, month, planLimits.free - 1, Date.now()],
   });
 
@@ -457,7 +503,8 @@ Deno.test("monthly quota enforces 100k events/mo on Free and 1M events/mo on Pro
   assertEquals(allowedPro.limit, planLimits.pro);
 
   await getTurso().execute({
-    sql: `UPDATE monthly_usage SET count = ? WHERE user_id = ? AND month_bucket = ?;`,
+    sql:
+      `UPDATE monthly_usage SET count = ? WHERE user_id = ? AND month_bucket = ?;`,
     args: [planLimits.pro, testUserId, month],
   });
   const blockedPro = await incrementAndCheckMonthlyQuota(testUserId, testEmail);
@@ -718,12 +765,10 @@ Deno.test("Pro feature gating restricts team emails, signed webhooks with retrie
   })();
 
   assertEquals(webhookCalls.length, 2);
-  const expectedSig = `t=1700000000,v1=${
-    await hmacSha256Hex(
-      "whsec_my_secret",
-      `1700000000.${JSON.stringify(anomaly)}`,
-    )
-  }`;
+  const expectedSig = `t=1700000000,v1=${await hmacSha256Hex(
+    "whsec_my_secret",
+    `1700000000.${JSON.stringify(anomaly)}`,
+  )}`;
   assertEquals(webhookCalls[0].sig, expectedSig);
   assertEquals(webhookCalls[1].sig, expectedSig);
 
@@ -770,7 +815,9 @@ Deno.test("checkout sync does not upgrade unpaid, open, expired, or unexpanded s
         },
       ];
 
+      const analyticsEvents: CapturedBillingAnalytics[] = [];
       await pipe(
+        injectCaptureServerEvent(makeBillingAnalyticsRecorder(analyticsEvents)),
         injectVerifyUserToken((token) =>
           Promise.resolve(
             token === "valid-user-token"
@@ -808,6 +855,7 @@ Deno.test("checkout sync does not upgrade unpaid, open, expired, or unexpanded s
           },
           Promise.resolve(),
         );
+        assertEquals(analyticsEvents, []);
       })();
     },
   );

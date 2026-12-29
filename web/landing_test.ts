@@ -474,3 +474,8 @@ Deno.test("web/index.html includes FAQPage JSON-LD matching visible FAQ items", 
     );
   });
 });
+
+Deno.test("web/index.html does not mention stale max_user_counts", async () => {
+  const html = await readLandingHtml();
+  assertEquals(html.includes("max_user_counts"), false);
+});

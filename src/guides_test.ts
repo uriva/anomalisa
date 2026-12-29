@@ -221,3 +221,53 @@ Deno.test("new guides cover target topics and verified APIs", () => {
   assertStringIncludes(webhookHtml, "PagerDuty");
   assertStringIncludes(webhookHtml, "GitHub");
 });
+
+const allGuideCodeBlocks = () =>
+  guides.flatMap((guide) =>
+    guide.sections.flatMap((section) => [
+      ...(section.codes ?? []).map((code) => ({
+        slug: guide.slug,
+        label: code.label ?? "",
+        content: code.content,
+      })),
+      ...(section.subsections ?? []).flatMap((sub) =>
+        (sub.codes ?? []).map((code) => ({
+          slug: guide.slug,
+          label: code.label ?? "",
+          content: code.content,
+        }))
+      ),
+    ])
+  );
+
+Deno.test("guide snippets calling getAnomalies or getEventCounts always include authToken and omit stale max_user_counts", () => {
+  const readCalls = allGuideCodeBlocks().flatMap(({ slug, label, content }) =>
+    Array.from(
+      content.matchAll(/\b(getAnomalies|getEventCounts)\s*\(\s*\{[^}]*\}/g),
+      (match) => ({ slug, label, call: match[0] }),
+    )
+  );
+  assert(
+    readCalls.length >= 7,
+    `Expected at least 7 getAnomalies/getEventCounts calls in guides, found ${readCalls.length}`,
+  );
+  readCalls.forEach(({ slug, label, call }) =>
+    assert(
+      call.includes("authToken"),
+      `Guide "${slug}" (${label}) calls ${call} without authToken (would fail with HTTP 401)`,
+    )
+  );
+
+  guides.forEach((guide) => {
+    const html = renderGuidePage(guide.slug) ?? "";
+    assertEquals(
+      html.includes("max_user_counts"),
+      false,
+      `Found stale max_user_counts in guide "${guide.slug}"`,
+    );
+  });
+
+  const nodeHtml = renderGuidePage("nodejs-express-fastify") ?? "";
+  assertStringIncludes(nodeHtml, "createEventBatcher");
+  assertStringIncludes(nodeHtml, "sendEvents");
+});

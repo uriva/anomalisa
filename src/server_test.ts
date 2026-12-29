@@ -57,12 +57,18 @@ Deno.test("GET /llms.txt returns 200 plain text markdown describing Anomalisa", 
   assertStringIncludes(body, "# Anomalisa");
   assertStringIncludes(body, "npm i anomalisa");
   assertStringIncludes(body, "sendEvent");
+  assertStringIncludes(body, "sendEvents");
+  assertStringIncludes(body, "createEventBatcher");
   assertStringIncludes(body, "getAnomalies");
   assertStringIncludes(body, "getEventCounts");
+  assertStringIncludes(body, "authToken");
+  assertStringIncludes(body, "Authorization: Bearer");
   assertStringIncludes(body, "verifyWebhookSignature");
   assertStringIncludes(body, "captureClientErrors");
-  assertFalse(body.includes("createEventBatcher"));
-  assertFalse(body.includes("sendEvents"));
+  Array.from(
+    body.matchAll(/\b(getAnomalies|getEventCounts)\s*\(\s*\{[^}]*\}/g),
+    (match) => match[0],
+  ).forEach((call) => assertStringIncludes(call, "authToken"));
   assertStringIncludes(body, "https://anomalisa.uriv.me/docs");
 });
 

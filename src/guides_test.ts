@@ -2,6 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import * as anomalisaSdk from "../mod.ts";
 import {
   guides,
+  guidesLastmod,
   guideUrl,
   renderGuideIndex,
   renderGuidePage,
@@ -17,7 +18,24 @@ const expectedSlugs = [
   "nodejs-express-fastify",
   "cron-background-job-monitoring",
   "slack-discord-pagerduty-webhook-alerts",
+  "silent-conversion-drop-alerts",
+  "lightweight-anomaly-detection-without-prometheus",
+  "welford-poisson-anomaly-detection-typescript",
 ];
+
+const expectedCalculatorModes: Record<string, "counts" | "conversion"> = {
+  "cloudflare-workers": "counts",
+  "nextjs": "counts",
+  "hono": "counts",
+  "conversion-drop-alerts": "conversion",
+  "stripe-webhook-payment-drop-alerts": "conversion",
+  "nodejs-express-fastify": "counts",
+  "cron-background-job-monitoring": "counts",
+  "slack-discord-pagerduty-webhook-alerts": "counts",
+  "silent-conversion-drop-alerts": "conversion",
+  "lightweight-anomaly-detection-without-prometheus": "counts",
+  "welford-poisson-anomaly-detection-typescript": "counts",
+};
 
 type ParsedJsonLd = {
   "@context"?: string;
@@ -73,12 +91,20 @@ const extractSdkImports = (code: string): string[] =>
 
 const sdkExportNames = new Set(Object.keys(anomalisaSdk));
 
-Deno.test("guides list contains all 8 expected guides with unique slugs and verified SDK imports", () => {
+Deno.test("guides list contains all 11 expected guides with unique slugs, calculatorMode, and verified SDK imports", () => {
+  assertEquals(guidesLastmod, "2026-12-30");
   assertEquals(
     guides.map(({ slug }) => slug),
     expectedSlugs,
   );
-  assertEquals(new Set(guides.map(({ slug }) => slug)).size, 8);
+  assertEquals(new Set(guides.map(({ slug }) => slug)).size, 11);
+  guides.forEach((guide) =>
+    assertEquals(
+      guide.calculatorMode,
+      expectedCalculatorModes[guide.slug],
+      `Unexpected calculatorMode for ${guide.slug}`,
+    )
+  );
 
   const importedNames = guides.flatMap((guide) =>
     guide.sections.flatMap((section) => [
@@ -184,7 +210,49 @@ Deno.test("renderGuidePage emits TechArticle with image, BreadcrumbList, twitter
     );
     assertStringIncludes(html, "guide_snippet_copied");
     assertStringIncludes(html, "guide_cta_clicked");
+    assertStringIncludes(
+      html,
+      `href="/calculator?mode=${guide.calculatorMode}"`,
+    );
+    assertStringIncludes(
+      html,
+      `href="/app?from=guide&amp;slug=${guide.slug}"`,
+    );
+    assertStringIncludes(html, "navigator.webdriver");
+    assertStringIncludes(
+      html,
+      "HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium",
+    );
   });
+});
+
+Deno.test("problem and comparison guides cover target topics, deep-links, and canonical blog link", () => {
+  const silentHtml = renderGuidePage("silent-conversion-drop-alerts") ?? "";
+  assertStringIncludes(silentHtml, "conversionDrop");
+  assertStringIncludes(silentHtml, "percentageDrop");
+  assertStringIncludes(silentHtml, "sendEvent");
+  assertStringIncludes(silentHtml, "/calculator?mode=conversion");
+
+  const promHtml = renderGuidePage(
+    "lightweight-anomaly-detection-without-prometheus",
+  ) ?? "";
+  assertStringIncludes(promHtml, "Prometheus");
+  assertStringIncludes(promHtml, "Grafana");
+  assertStringIncludes(promHtml, "Welford");
+  assertStringIncludes(promHtml, "Poisson");
+  assertStringIncludes(promHtml, "sendEvent");
+  assertStringIncludes(promHtml, "/calculator?mode=counts");
+
+  const welfordHtml = renderGuidePage(
+    "welford-poisson-anomaly-detection-typescript",
+  ) ?? "";
+  assertStringIncludes(welfordHtml, "Welford");
+  assertStringIncludes(welfordHtml, "Poisson");
+  assertStringIncludes(
+    welfordHtml,
+    'href="https://uriv.me/blog/anomaly-detection-with-welford-and-kv"',
+  );
+  assertStringIncludes(welfordHtml, "/calculator?mode=counts");
 });
 
 Deno.test("new guides cover target topics and verified APIs", () => {

@@ -13,16 +13,21 @@ math says something is off.
 
 **Try it now at [anomalisa.uriv.me](https://anomalisa.uriv.me)**
 
-- **Get a free project token:** [anomalisa.uriv.me/app](https://anomalisa.uriv.me/app)
-- **Try the interactive simulator:** [anomalisa.uriv.me/#playground](https://anomalisa.uriv.me/#playground)
-- **TypeScript framework & use-case guides:** [anomalisa.uriv.me/guides](https://anomalisa.uriv.me/guides)
+- **Get a free project token:**
+  [anomalisa.uriv.me/app](https://anomalisa.uriv.me/app)
+- **Zero-login anomaly & conversion-drop calculator:**
+  [anomalisa.uriv.me/calculator](https://anomalisa.uriv.me/calculator)
+- **Try the interactive simulator:**
+  [anomalisa.uriv.me/#playground](https://anomalisa.uriv.me/#playground)
+- **TypeScript framework & use-case guides:**
+  [anomalisa.uriv.me/guides](https://anomalisa.uriv.me/guides)
 
 This is also fully open source. Run it yourself, fork it, rip it apart.
 
 ## how it works
 
-You send events with a project token and optional user id. Anomalisa counts them in
-hourly buckets (`YYYY-MM-DDTHH`) and maintains a decaying Welford's online
+You send events with a project token and optional user id. Anomalisa counts them
+in hourly buckets (`YYYY-MM-DDTHH`) and maintains a decaying Welford's online
 algorithm baseline (`statsDecay = 0.98`, `minDataPoints = 3`,
 `minColdStartCount = 5`) per event.
 
@@ -31,18 +36,18 @@ It tracks five metrics independently:
 - **`totalCount`**: Uses a two-sided Poisson test (`p < 1e-3`, encoding
   `-log10(p)` in `zScore`) when variance is near-Poisson, falling back to `3σ`
   (`zScoreThreshold = 3`) when overdispersed (`stdDev > max(1, sqrt(mean))`).
-  Includes cold-start burst detection (`count >= 5` when `n < 3`), live
-  mid-hour spike checks, and per-hour-of-day (`byHour:<HH>`) seasonality.
-- **`percentageSpike`**: Fires when an hourly count is `>100%` above the
-  rolling mean (`diff >= 3`, `mean >= 10`, `z >= 2.5`) and is not explained by
+  Includes cold-start burst detection (`count >= 5` when `n < 3`), live mid-hour
+  spike checks, and per-hour-of-day (`byHour:<HH>`) seasonality.
+- **`percentageSpike`**: Fires when an hourly count is `>100%` above the rolling
+  mean (`diff >= 3`, `mean >= 10`, `z >= 2.5`) and is not explained by
   `byHour:<HH>` seasonality.
 - **`percentageDrop`**: Fires on a single-hour `>50%` drop (`mean >= 30`,
   `diff >= 3`, `z >= 1.05`) or a rolling 2h/6h/24h drop against the prior 3-6
   days (`z >= 2.5`; skipped for error/failure events).
-- **`userSpike`**: Tracks the highest single-user count per hourly bucket into
-  a per-event `"perUser"` Welford baseline (`0.98` decay), and alerts when any
-  single user's current-hour count exceeds it by `> 3.5σ`
-  (`minDataPoints = 3`, `count >= 3`, and `count >= 5` if `0 < mean < 1`).
+- **`userSpike`**: Tracks the highest single-user count per hourly bucket into a
+  per-event `"perUser"` Welford baseline (`0.98` decay), and alerts when any
+  single user's current-hour count exceeds it by `> 3.5σ` (`minDataPoints = 3`,
+  `count >= 3`, and `count >= 5` if `0 < mean < 1`).
 - **`conversionDrop`**: Zero-config cross-event funnel detection. Discovers
   coupled event pairs (`A -> B`, baseline conversion `>= 25%`) from daily unique
   identified users (`>= 15` distinct users) and alerts once daily when the 2-4
@@ -80,8 +85,9 @@ await sendEvent({
 });
 ```
 
-Get your token by signing up at [anomalisa.uriv.me/app](https://anomalisa.uriv.me/app),
-creating a project, and copying the token.
+Get your token by signing up at
+[anomalisa.uriv.me/app](https://anomalisa.uriv.me/app), creating a project, and
+copying the token.
 
 Or send an event directly over HTTP with `curl`:
 

@@ -43,66 +43,80 @@
       content="anomalisa: a sparkline spiking above its 3σ/3.5σ and Poisson thresholds"
     />
     <script>
-    !function (t, e) {
-      var o, n, p, r;
-      e.__SV || (window.posthog = e,
-        e._i = [],
-        e.init = function (i, s, a) {
-          function g(t, e) {
-            var o = e.split(".");
-            2 == o.length && (t = t[o[0]], e = o[1]),
-              t[e] = function () {
-                t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
-              };
+    if (
+      !navigator.webdriver &&
+      !/HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium/i.test(
+        navigator.userAgent,
+      )
+    ) {
+      !function (t, e) {
+        var o, n, p, r;
+        e.__SV || (window.posthog = e,
+          e._i = [],
+          e.init = function (i, s, a) {
+            function g(t, e) {
+              var o = e.split(".");
+              2 == o.length && (t = t[o[0]], e = o[1]),
+                t[e] = function () {
+                  t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+                };
+            }
+            (p = t.createElement("script")).type = "text/javascript",
+              p.crossOrigin = "anonymous",
+              p.async = !0,
+              p.src =
+                s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
+                "/static/array.js",
+              (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(
+                p,
+                r,
+              );
+            var u = e;
+            for (
+              void 0 !== a ? u = e[a] = [] : a = "posthog",
+                u.people = u.people || [],
+                u.toString = function (t) {
+                  var e = "posthog";
+                  return "posthog" !== a && (e += "." + a),
+                    t || (e += " (stub)"),
+                    e;
+                },
+                u.people.toString = function () {
+                  return u.toString(1) + ".people (stub)";
+                },
+                o =
+                  "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
+                    .split(" "),
+                n = 0;
+              n < o.length;
+              n++
+            ) g(u, o[n]);
+            e._i.push([i, s, a]);
+          },
+          e.__SV = 1);
+      }(document, window.posthog || []);
+      posthog.init("phc_rjtFQTqewBSkcMXu7VwMPjzojSSLdxygumxwrxDcZVaU", {
+        api_host: "https://us.i.posthog.com",
+        person_profiles: "identified_only",
+        capture_pageview: true,
+        capture_exceptions: true,
+        before_send: function (event) {
+          if (event && event.event === "$exception") {
+            var msg = (event.properties && event.properties.$exception_message) ||
+              "";
+            if (
+              msg.includes("ResizeObserver") || msg.includes("Script error.") ||
+              msg.includes("chrome-extension://") ||
+              msg.includes("moz-extension://") ||
+              msg.includes("Object Not Found Matching Id")
+            ) {
+              return null;
+            }
           }
-          (p = t.createElement("script")).type = "text/javascript",
-            p.crossOrigin = "anonymous",
-            p.async = !0,
-            p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
-              "/static/array.js",
-            (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
-          var u = e;
-          for (
-            void 0 !== a ? u = e[a] = [] : a = "posthog",
-              u.people = u.people || [],
-              u.toString = function (t) {
-                var e = "posthog";
-                return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
-              },
-              u.people.toString = function () {
-                return u.toString(1) + ".people (stub)";
-              },
-              o =
-                "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
-                  .split(" "),
-              n = 0;
-            n < o.length;
-            n++
-          ) g(u, o[n]);
-          e._i.push([i, s, a]);
+          return event;
         },
-        e.__SV = 1);
-    }(document, window.posthog || []);
-    posthog.init("phc_rjtFQTqewBSkcMXu7VwMPjzojSSLdxygumxwrxDcZVaU", {
-      api_host: "https://us.i.posthog.com",
-      person_profiles: "identified_only",
-      capture_pageview: true,
-      capture_exceptions: true,
-      before_send: function (event) {
-        if (event && event.event === "$exception") {
-          var msg = (event.properties && event.properties.$exception_message) || "";
-          if (
-            msg.includes("ResizeObserver") || msg.includes("Script error.") ||
-            msg.includes("chrome-extension://") ||
-            msg.includes("moz-extension://") ||
-            msg.includes("Object Not Found Matching Id")
-          ) {
-            return null;
-          }
-        }
-        return event;
-      },
-    });
+      });
+    }
     </script>
     <style>
     * {
@@ -361,6 +375,7 @@
         </div>
         <nav class="topnav" aria-label="Primary navigation">
           <a href="/">Home</a>
+          <a href="/calculator">Calculator</a>
           <a href="/guides">Guides</a>
           <a href="/app">Dashboard</a>
         </nav>
@@ -374,17 +389,24 @@
         </p>
 
         <div class="docs-cta-bar">
-          <a class="docs-cta-primary" href="/app">Get a free project token</a>
-          <a class="docs-cta-secondary" href="/#playground">Try live simulator</a>
-          <a class="docs-cta-secondary" href="/guides">Integration guides</a>
+          <a class="docs-cta-primary" href="/app?from=docs"
+            data-docs-cta="app">Get a free project token</a>
+          <a class="docs-cta-secondary" href="/calculator"
+            data-docs-cta="calculator">Try anomaly calculator</a>
+          <a class="docs-cta-secondary" href="/#playground"
+            data-docs-cta="playground">Try live simulator</a>
+          <a class="docs-cta-secondary" href="/guides"
+            data-docs-cta="guides">Integration guides</a>
         </div>
 
         <h2>Install</h2>
-      <pre class="code-block" tabindex="0"><code>npm i anomalisa</code></pre>
-      <p>Or with Deno:</p>
-      <pre class="code-block" tabindex="0"><code>deno add npm:anomalisa</code></pre>
-      <p>Then import in Node, Deno, Bun, or browsers:</p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> {
+        <pre class="code-block" tabindex="0"><code>npm i anomalisa</code></pre>
+        <p>Or with Deno:</p>
+        <pre class="code-block"
+          tabindex="0"><code>deno add npm:anomalisa</code></pre>
+        <p>Then import in Node, Deno, Bun, or browsers:</p>
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">import</span> {
   <span class="fn">sendEvent</span>,
   <span class="fn">sendEvents</span>,
   <span class="fn">createEventBatcher</span>,
@@ -394,114 +416,117 @@
   <span class="fn">verifyWebhookSignature</span>,
 } <span class="kw">from</span> <span class="str">"anomalisa"</span>;</code></pre>
 
-      <h2>sendEvent</h2>
-      <p>
+        <h2>sendEvent</h2>
+        <p>
         Records an event. The server builds a statistical model from your events
         and emails you when something looks anomalous.
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">await</span> <span class="fn">sendEvent</span>({
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">await</span> <span class="fn">sendEvent</span>({
   token: <span class="str">"your-project-token"</span>,
   userId: <span class="str">"user-123"</span>,
   eventName: <span class="str">"purchase"</span>,
 });</code></pre>
-      <div class="table-wrap">
-        <table class="field-table">
-          <tr>
-            <th>Field</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-          <tr>
-            <td><code>token</code></td>
-            <td>string</td>
-            <td>Your project token from the <a href="/app">dashboard</a></td>
-          </tr>
-          <tr>
-            <td><code>userId</code></td>
-            <td>string?</td>
-            <td>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>token</code></td>
+              <td>string</td>
+              <td>Your project token from the <a href="/app">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>userId</code></td>
+              <td>string?</td>
+              <td>
               Optional user identifier. When provided, enables
               <code>userSpike</code> and <code>conversionDrop</code> tracking
             </td>
-          </tr>
-          <tr>
-            <td><code>eventName</code></td>
-            <td>string</td>
-            <td>Name of the event (e.g. "signup", "purchase")</td>
-          </tr>
-          <tr>
-            <td><code>count</code></td>
-            <td>number?</td>
-            <td>
+            </tr>
+            <tr>
+              <td><code>eventName</code></td>
+              <td>string</td>
+              <td>Name of the event (e.g. "signup", "purchase")</td>
+            </tr>
+            <tr>
+              <td><code>count</code></td>
+              <td>number?</td>
+              <td>
               Optional integer increment (1 to 1,000,000, defaults to 1)
             </td>
-          </tr>
-          <tr>
-            <td><code>baseUrl</code></td>
-            <td>string?</td>
-            <td>
+            </tr>
+            <tr>
+              <td><code>baseUrl</code></td>
+              <td>string?</td>
+              <td>
               Optional server URL for self-hosted instances (defaults to
               <code>https://anomalisa.uriv.me</code>)
             </td>
-          </tr>
-        </table>
-      </div>
-      <p>
+            </tr>
+          </table>
+        </div>
+        <p>
         Returns an empty object. HTTP 4xx errors fail immediately without
         retrying; 5xx and network errors retry with backoff. Anomaly detection
         and alerting happen server-side.
       </p>
 
-      <h2>sendEvents</h2>
-      <p>
+        <h2>sendEvents</h2>
+        <p>
         Sends up to 500 events in a single HTTP request. Duplicate
         <code>(eventName, userId)</code> entries are coalesced server-side into
         one database round-trip.
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">await</span> <span class="fn">sendEvents</span>({
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">await</span> <span class="fn">sendEvents</span>({
   token: <span class="str">"your-project-token"</span>,
   events: [
     { eventName: <span class="str">"purchase"</span>, userId: <span class="str">"user-123"</span> },
     { eventName: <span class="str">"api_request"</span>, count: <span class="num">25</span> },
   ],
 });</code></pre>
-      <div class="table-wrap">
-        <table class="field-table">
-          <tr>
-            <th>Field</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-          <tr>
-            <td><code>token</code></td>
-            <td>string</td>
-            <td>Your project token from the <a href="/app">dashboard</a></td>
-          </tr>
-          <tr>
-            <td><code>events</code></td>
-            <td>{ eventName: string; userId?: string; count?: number }[]</td>
-            <td>1 to 500 event items to record in one batch</td>
-          </tr>
-          <tr>
-            <td><code>baseUrl</code></td>
-            <td>string?</td>
-            <td>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>token</code></td>
+              <td>string</td>
+              <td>Your project token from the <a href="/app">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>events</code></td>
+              <td>{ eventName: string; userId?: string; count?: number }[]</td>
+              <td>1 to 500 event items to record in one batch</td>
+            </tr>
+            <tr>
+              <td><code>baseUrl</code></td>
+              <td>string?</td>
+              <td>
               Optional server URL for self-hosted instances (defaults to
               <code>https://anomalisa.uriv.me</code>)
             </td>
-          </tr>
-        </table>
-      </div>
+            </tr>
+          </table>
+        </div>
 
-      <h2>createEventBatcher</h2>
-      <p>
+        <h2>createEventBatcher</h2>
+        <p>
         Coalesces high-volume events in memory per
         <code>(eventName, userId)</code> and flushes them via
         <code>sendEvents</code> on a timer or when batch limits are reached.
         Call <code>await batcher.stop()</code> (or <code>flush()</code>) before
         process shutdown.
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> batcher = <span class="fn">createEventBatcher</span>({
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">const</span> batcher = <span class="fn">createEventBatcher</span>({
   token: <span class="str">"your-project-token"</span>,
   flushIntervalMs: <span class="num">10_000</span>,
   maxBatchSize: <span class="num">100</span>,
@@ -511,48 +536,48 @@
 batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-123"</span>);
 batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-123"</span>, <span class="num">4</span>);
 <span class="kw">await</span> batcher.stop();</code></pre>
-      <div class="table-wrap">
-        <table class="field-table">
-          <tr>
-            <th>Option</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-          <tr>
-            <td><code>token</code></td>
-            <td>string</td>
-            <td>Your project token from the <a href="/app">dashboard</a></td>
-          </tr>
-          <tr>
-            <td><code>flushIntervalMs</code></td>
-            <td>number?</td>
-            <td>Auto-flush interval in milliseconds (defaults to 10,000)</td>
-          </tr>
-          <tr>
-            <td><code>maxBatchSize</code></td>
-            <td>number?</td>
-            <td>Flush when distinct keys reach this limit (defaults to 100)</td>
-          </tr>
-          <tr>
-            <td><code>maxPendingEvents</code></td>
-            <td>number?</td>
-            <td>Flush when total queued count reaches this limit (defaults to 500)</td>
-          </tr>
-          <tr>
-            <td><code>onError</code></td>
-            <td>(error: unknown) =&gt; void</td>
-            <td>Optional error callback for failed background flushes</td>
-          </tr>
-          <tr>
-            <td><code>baseUrl</code></td>
-            <td>string?</td>
-            <td>Optional server URL for self-hosted instances</td>
-          </tr>
-        </table>
-      </div>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Option</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>token</code></td>
+              <td>string</td>
+              <td>Your project token from the <a href="/app">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>flushIntervalMs</code></td>
+              <td>number?</td>
+              <td>Auto-flush interval in milliseconds (defaults to 10,000)</td>
+            </tr>
+            <tr>
+              <td><code>maxBatchSize</code></td>
+              <td>number?</td>
+              <td>Flush when distinct keys reach this limit (defaults to 100)</td>
+            </tr>
+            <tr>
+              <td><code>maxPendingEvents</code></td>
+              <td>number?</td>
+              <td>Flush when total queued count reaches this limit (defaults to 500)</td>
+            </tr>
+            <tr>
+              <td><code>onError</code></td>
+              <td>(error: unknown) =&gt; void</td>
+              <td>Optional error callback for failed background flushes</td>
+            </tr>
+            <tr>
+              <td><code>baseUrl</code></td>
+              <td>string?</td>
+              <td>Optional server URL for self-hosted instances</td>
+            </tr>
+          </table>
+        </div>
 
-      <h2>getAnomalies</h2>
-      <p>
+        <h2>getAnomalies</h2>
+        <p>
         Fetches all detected anomalies for a project (kept for 30 days). You can
         view anomalies directly in the <a href="/app">dashboard</a>, or call
         this endpoint programmatically with your project owner session
@@ -561,183 +586,186 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
         returns <code>HTTP 401</code>, and a non-owner session returns
         <code>HTTP 403</code>).
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { anomalies } = <span class="kw">await</span> <span class="fn">getAnomalies</span>({
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">const</span> { anomalies } = <span class="kw">await</span> <span class="fn">getAnomalies</span>({
   token: <span class="str">"your-project-token"</span>,
   authToken: process.env.ANOMALISA_AUTH_TOKEN,
 });</code></pre>
-      <div class="table-wrap">
-        <table class="field-table">
-          <tr>
-            <th>Field</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-          <tr>
-            <td><code>token</code></td>
-            <td>string</td>
-            <td>Your project token from the <a href="/app">dashboard</a></td>
-          </tr>
-          <tr>
-            <td><code>authToken</code></td>
-            <td>string</td>
-            <td>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>token</code></td>
+              <td>string</td>
+              <td>Your project token from the <a href="/app">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>authToken</code></td>
+              <td>string</td>
+              <td>
               Project owner session token sent as
               <code>Authorization: Bearer &lt;authToken&gt;</code>
             </td>
-          </tr>
-          <tr>
-            <td><code>baseUrl</code></td>
-            <td>string?</td>
-            <td>
+            </tr>
+            <tr>
+              <td><code>baseUrl</code></td>
+              <td>string?</td>
+              <td>
               Optional server URL for self-hosted instances (defaults to
               <code>https://anomalisa.uriv.me</code>)
             </td>
-          </tr>
-        </table>
-      </div>
-      <p>Each anomaly has:</p>
-      <div class="table-wrap">
-        <table class="field-table">
-          <tr>
-            <th>Field</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-          <tr>
-            <td><code>eventName</code></td>
-            <td>string</td>
-            <td>The event that spiked</td>
-          </tr>
-          <tr>
-            <td><code>metric</code></td>
-            <td>
+            </tr>
+          </table>
+        </div>
+        <p>Each anomaly has:</p>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>eventName</code></td>
+              <td>string</td>
+              <td>The event that spiked</td>
+            </tr>
+            <tr>
+              <td><code>metric</code></td>
+              <td>
               "totalCount" | "userSpike" | "percentageSpike" | "percentageDrop" |
               "conversionDrop"
             </td>
-            <td>Type of anomaly detected</td>
-          </tr>
-          <tr>
-            <td><code>userId</code></td>
-            <td>string?</td>
-            <td>Present when metric is "userSpike"</td>
-          </tr>
-          <tr>
-            <td><code>bucket</code></td>
-            <td>string</td>
-            <td>The hourly bucket (ISO timestamp)</td>
-          </tr>
-          <tr>
-            <td><code>expected</code></td>
-            <td>number</td>
-            <td>Running mean for this event</td>
-          </tr>
-          <tr>
-            <td><code>actual</code></td>
-            <td>number</td>
-            <td>Observed count in this bucket</td>
-          </tr>
-          <tr>
-            <td><code>zScore</code></td>
-            <td>number</td>
-            <td>
+              <td>Type of anomaly detected</td>
+            </tr>
+            <tr>
+              <td><code>userId</code></td>
+              <td>string?</td>
+              <td>Present when metric is "userSpike"</td>
+            </tr>
+            <tr>
+              <td><code>bucket</code></td>
+              <td>string</td>
+              <td>The hourly bucket (ISO timestamp)</td>
+            </tr>
+            <tr>
+              <td><code>expected</code></td>
+              <td>number</td>
+              <td>Running mean for this event</td>
+            </tr>
+            <tr>
+              <td><code>actual</code></td>
+              <td>number</td>
+              <td>Observed count in this bucket</td>
+            </tr>
+            <tr>
+              <td><code>zScore</code></td>
+              <td>number</td>
+              <td>
               Standard deviations from mean (overdispersed totalCount, userSpike,
               conversionDrop), -log10(p) (Poisson totalCount), or fractional
               change (percentageSpike, percentageDrop)
             </td>
-          </tr>
-          <tr>
-            <td><code>detectedAt</code></td>
-            <td>string</td>
-            <td>ISO timestamp of detection</td>
-          </tr>
-        </table>
-      </div>
+            </tr>
+            <tr>
+              <td><code>detectedAt</code></td>
+              <td>string</td>
+              <td>ISO timestamp of detection</td>
+            </tr>
+          </table>
+        </div>
 
-      <h2>getEventCounts</h2>
-      <p>
+        <h2>getEventCounts</h2>
+        <p>
         Fetches hourly event count buckets per event name for a project. Requires
         project owner session authentication via <code>authToken</code>
         (<code>Authorization: Bearer &lt;authToken&gt;</code>; returns
         <code>HTTP 401</code> if unauthenticated or <code>HTTP 403</code> for
         non-owners).
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> { events } = <span class="kw">await</span> <span class="fn">getEventCounts</span>({
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">const</span> { events } = <span class="kw">await</span> <span class="fn">getEventCounts</span>({
   token: <span class="str">"your-project-token"</span>,
   authToken: process.env.ANOMALISA_AUTH_TOKEN,
 });</code></pre>
-      <div class="table-wrap">
-        <table class="field-table">
-          <tr>
-            <th>Field</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-          <tr>
-            <td><code>token</code></td>
-            <td>string</td>
-            <td>Your project token from the <a href="/app">dashboard</a></td>
-          </tr>
-          <tr>
-            <td><code>authToken</code></td>
-            <td>string</td>
-            <td>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>token</code></td>
+              <td>string</td>
+              <td>Your project token from the <a href="/app">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>authToken</code></td>
+              <td>string</td>
+              <td>
               Project owner session token sent as
               <code>Authorization: Bearer &lt;authToken&gt;</code>
             </td>
-          </tr>
-          <tr>
-            <td><code>baseUrl</code></td>
-            <td>string?</td>
-            <td>
+            </tr>
+            <tr>
+              <td><code>baseUrl</code></td>
+              <td>string?</td>
+              <td>
               Optional server URL for self-hosted instances (defaults to
               <code>https://anomalisa.uriv.me</code>)
             </td>
-          </tr>
-        </table>
-      </div>
-      <p>
+            </tr>
+          </table>
+        </div>
+        <p>
         Returns <code>{ events: Record&lt;string, { bucket: string; count: number }[]&gt; }</code>.
       </p>
 
-      <h2>captureClientErrors</h2>
-      <p>
+        <h2>captureClientErrors</h2>
+        <p>
         Attaches global browser <code>error</code> and
         <code>unhandledrejection</code> listeners and sends anonymized client
         error events without storing PII. Concurrent errors are queued in a
         bounded queue (10 pending events) and network failures are swallowed so
         they never leak unhandled rejections into the host page.
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="fn">captureClientErrors</span>({ token: <span class="str">"your-project-token"</span> });</code></pre>
-      <div class="table-wrap">
-        <table class="field-table">
-          <tr>
-            <th>Field</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-          <tr>
-            <td><code>token</code></td>
-            <td>string</td>
-            <td>Your project token from the <a href="/app">dashboard</a></td>
-          </tr>
-          <tr>
-            <td><code>userId</code></td>
-            <td>string?</td>
-            <td>Optional user identifier (omitted from payload when unset)</td>
-          </tr>
-          <tr>
-            <td><code>baseUrl</code></td>
-            <td>string?</td>
-            <td>
+        <pre class="code-block"
+          tabindex="0"><code><span class="fn">captureClientErrors</span>({ token: <span class="str">"your-project-token"</span> });</code></pre>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Field</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>token</code></td>
+              <td>string</td>
+              <td>Your project token from the <a href="/app">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>userId</code></td>
+              <td>string?</td>
+              <td>Optional user identifier (omitted from payload when unset)</td>
+            </tr>
+            <tr>
+              <td><code>baseUrl</code></td>
+              <td>string?</td>
+              <td>
               Optional server URL for self-hosted instances (defaults to
               <code>https://anomalisa.uriv.me</code>)
             </td>
-          </tr>
-        </table>
-      </div>
+            </tr>
+          </table>
+        </div>
 
-      <h2>Signed Webhooks</h2>
-      <p>
+        <h2>Signed Webhooks</h2>
+        <p>
         Configure a webhook URL in your project settings to receive anomaly
         POST payloads with a 5-second request timeout. Pro plans can configure a
         signing secret to receive an <code>X-Anomalisa-Signature</code> header
@@ -745,7 +773,7 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
         computed over <code>`${timestamp}.${rawBody}`</code>. Failed deliveries
         retry on 5xx and network errors; 4xx responses fail immediately.
       </p>
-      <pre class="code-block" tabindex="0"><code>{
+        <pre class="code-block" tabindex="0"><code>{
   <span class="str">"projectId"</span>: <span class="str">"abc-123"</span>,
   <span class="str">"eventName"</span>: <span class="str">"purchase"</span>,
   <span class="str">"bucket"</span>: <span class="str">"2026-02-23T14"</span>,
@@ -755,19 +783,21 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
   <span class="str">"metric"</span>: <span class="str">"totalCount"</span>,
   <span class="str">"detectedAt"</span>: <span class="str">"2026-02-23T15:00:01.234Z"</span>
 }</code></pre>
-      <p>
+        <p>
         Verify signatures in any runtime with Web Crypto using
         <code>verifyWebhookSignature</code>:
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">const</span> valid = <span class="kw">await</span> <span class="fn">verifyWebhookSignature</span>({
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">const</span> valid = <span class="kw">await</span> <span class="fn">verifyWebhookSignature</span>({
   payload: rawBody,
   signature: req.headers.get(<span class="str">"x-anomalisa-signature"</span>) ?? <span class="str">""</span>,
   secret: webhookSecret,
 });</code></pre>
 
-      <h2>Framework examples</h2>
-      <p><strong style="color: #ccc">Cloudflare Workers</strong></p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+        <h2>Framework examples</h2>
+        <p><strong style="color: #ccc">Cloudflare Workers</strong></p>
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">export default</span> {
   <span class="kw">async</span> <span class="fn">fetch</span>(req, env, ctx) {
@@ -775,8 +805,9 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
     <span class="kw">return new</span> Response(<span class="str">"ok"</span>);
   },
 };</code></pre>
-      <p><strong style="color: #ccc">Next.js App Router</strong></p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> { <span class="fn">sendEvent</span>, <span class="fn">verifyWebhookSignature</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+        <p><strong style="color: #ccc">Next.js App Router</strong></p>
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">import</span> { <span class="fn">sendEvent</span>, <span class="fn">verifyWebhookSignature</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">export async function</span> <span class="fn">POST</span>(req: Request) {
   <span class="kw">const</span> payload = <span class="kw">await</span> req.text();
@@ -789,8 +820,9 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
   <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: process.env.ANOMALISA_TOKEN ?? <span class="str">""</span>, eventName: <span class="str">"webhook_received"</span> });
   <span class="kw">return</span> Response.json({ ok: <span class="kw">true</span> });
 }</code></pre>
-      <p><strong style="color: #ccc">Hono</strong></p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> { Hono } <span class="kw">from</span> <span class="str">"hono"</span>;
+        <p><strong style="color: #ccc">Hono</strong></p>
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">import</span> { Hono } <span class="kw">from</span> <span class="str">"hono"</span>;
 <span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">const</span> app = <span class="kw">new</span> Hono();
@@ -798,8 +830,9 @@ app.post(<span class="str">"/signup"</span>, <span class="kw">async</span> (c) =
   <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: c.env.ANOMALISA_TOKEN, userId: <span class="str">"user-123"</span>, eventName: <span class="str">"signup"</span> });
   <span class="kw">return</span> c.json({ ok: <span class="kw">true</span> });
 });</code></pre>
-      <p><strong style="color: #ccc">Express</strong></p>
-      <pre class="code-block" tabindex="0"><code><span class="kw">import</span> express <span class="kw">from</span> <span class="str">"express"</span>;
+        <p><strong style="color: #ccc">Express</strong></p>
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">import</span> express <span class="kw">from</span> <span class="str">"express"</span>;
 <span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
 
 <span class="kw">const</span> app = express();
@@ -808,26 +841,28 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
   res.json({ ok: <span class="kw">true</span> });
 });</code></pre>
 
-      <h2>Raw HTTP (curl)</h2>
-      <p>
+        <h2>Raw HTTP (curl)</h2>
+        <p>
         You can call the HTTP endpoint directly from any language or shell
         without installing an SDK:
       </p>
-      <pre class="code-block" tabindex="0"><code>curl -X POST https://anomalisa.uriv.me \
+        <pre class="code-block"
+          tabindex="0"><code>curl -X POST https://anomalisa.uriv.me \
   -H <span class="str">"Content-Type: application/json"</span> \
   -d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-project-token","userId":"user-123","eventName":"purchase"}}'</span></code></pre>
-      <p>
+        <p>
         Read endpoints (<code>getAnomalies</code> and
         <code>getEventCounts</code>) require an owner
         <code>Authorization: Bearer &lt;authToken&gt;</code> header:
       </p>
-      <pre class="code-block" tabindex="0"><code>curl -X POST https://anomalisa.uriv.me \
+        <pre class="code-block"
+          tabindex="0"><code>curl -X POST https://anomalisa.uriv.me \
   -H <span class="str">"Content-Type: application/json"</span> \
   -H <span class="str">"Authorization: Bearer your-session-auth-token"</span> \
   -d <span class="str">'{"endpoint":"getAnomalies","payload":{"token":"your-project-token"}}'</span></code></pre>
 
-      <h2>How detection works</h2>
-      <p>
+        <h2>How detection works</h2>
+        <p>
         Events are counted in hourly UTC buckets (<code>YYYY-MM-DDTHH</code>).
         The server maintains a decaying <a
           href="https://en.wikipedia.org/wiki/Welford%27s_online_algorithm"
@@ -838,7 +873,7 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
         <code>minColdStartCount = 5</code>. Five metrics are tracked
         independently:
       </p>
-      <p>
+        <p>
         <strong style="color: #ccc">Total count (<code>totalCount</code>):</strong>
         Uses a two-sided Poisson test (<code>p &lt; 1e-3</code>) when
         variance is near-Poisson, falling back to <code>3σ</code>
@@ -848,14 +883,14 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
         live mid-hour spike checks, and per-hour-of-day
         (<code>byHour:&lt;HH&gt;</code>) seasonality.
       </p>
-      <p>
+        <p>
         <strong style="color: #ccc">Percentage spike (<code>percentageSpike</code>):</strong>
         Fires when an hourly count is <code>&gt;100%</code> above the
         rolling mean (<code>diff &gt;= 3</code>, <code>mean &gt;= 10</code>,
         <code>z &gt;= 2.5</code>) and is not explained by
         <code>byHour:&lt;HH&gt;</code> seasonality.
       </p>
-      <p>
+        <p>
         <strong style="color: #ccc">Percentage drop (<code>percentageDrop</code>):</strong>
         Fires on a single-hour <code>&gt;50%</code> drop
         (<code>mean &gt;= 30</code>, <code>diff &gt;= 3</code>,
@@ -863,7 +898,7 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
         prior 3-6 days (<code>z &gt;= 2.5</code>; skipped for error/failure
         events).
       </p>
-      <p>
+        <p>
         <strong style="color: #ccc">Per-user spikes (<code>userSpike</code>):</strong>
         Tracks the highest single-user count per hourly bucket into a per-event
         <code>"perUser"</code> Welford baseline (<code>0.98</code> decay), and
@@ -872,7 +907,7 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
         <code>count &gt;= 3</code>, and <code>count &gt;= 5</code> if
         <code>0 &lt; mean &lt; 1</code>).
       </p>
-      <p>
+        <p>
         <strong style="color: #ccc">Conversion drops (<code>conversionDrop</code>):</strong>
         Zero-config cross-event funnel detection. Automatically discovers
         strongly coupled event pairs (<code>A -&gt; B</code>, baseline conversion
@@ -884,13 +919,22 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
         drop, skipping denominator-only cohort dilution when paired volume grows
         and returning baseline converters stay healthy, with root-cause deduplication).
       </p>
+        <p>
+        Want to test this math on your own hourly counts or daily conversion
+        CSV without signing up? Try the client-side
+        <a href="/calculator" data-docs-cta="math-calculator">anomaly &amp; conversion-drop calculator</a>
+        (<a href="/calculator?mode=counts" data-docs-cta="math-calculator-counts">event counts</a>
+        or
+        <a href="/calculator?mode=conversion" data-docs-cta="math-calculator-conversion">conversion drops</a>).
+      </p>
 
-      <h2 id="self-hosting">Self-hosting</h2>
-      <p>
+        <h2 id="self-hosting">Self-hosting</h2>
+        <p>
         Clone the repository, configure <code>.env</code> with your database,
         auth, email, and billing credentials, and run the server with Deno:
       </p>
-      <pre class="code-block" tabindex="0"><code><span class="comment"># Required</span>
+        <pre class="code-block"
+          tabindex="0"><code><span class="comment"># Required</span>
 TURSO_DATABASE_URL=your-turso-database-url
 TURSO_AUTH_TOKEN=your-turso-auth-token
 INSTANTDB_APP_ID=your-instantdb-app-id
@@ -906,7 +950,7 @@ STRIPE_PRO_PRICE_ID=your-stripe-pro-price-id
 <span class="comment"># Optional (only for self-hosted InstantDB; omit to use InstantDB Cloud)</span>
 INSTANTDB_API_URI=https://api.instantdb.example.com
 INSTANTDB_WEBSOCKET_URI=wss://api.instantdb.example.com/runtime/session</code></pre>
-      <p>
+        <p>
         Leave <code>INSTANTDB_API_URI</code> unset to use standard InstantDB
         Cloud. When <code>INSTANTDB_API_URI</code> is set,
         <code>INSTANTDB_WEBSOCKET_URI</code> defaults to
@@ -914,18 +958,19 @@ INSTANTDB_WEBSOCKET_URI=wss://api.instantdb.example.com/runtime/session</code></
         Cloudflare Workers, edit <code>routes</code> and <code>vars</code> in
         <code>wrangler.jsonc</code> for your own domain and InstantDB setup.
       </p>
-      <p>
+        <p>
         Push the InstantDB schema and permissions, then start the server:
       </p>
-      <pre class="code-block" tabindex="0"><code>npx instant-cli push schema --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
+        <pre class="code-block"
+          tabindex="0"><code>npx instant-cli push schema --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
 npx instant-cli push perms --app $INSTANTDB_APP_ID --token $INSTANTDB_ADMIN_TOKEN
 deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
 
-      <h2>Framework &amp; use-case guides</h2>
-      <p>
+        <h2>Framework &amp; use-case guides</h2>
+        <p>
         Step-by-step TypeScript integration guides and detection deep dives:
       </p>
-      <p style="line-height: 1.9">
+        <p style="line-height: 1.9">
         <a href="/guides/cloudflare-workers">Cloudflare Workers with ctx.waitUntil</a><br />
         <a href="/guides/nextjs">Next.js App Router signup and checkout drops</a><br />
         <a href="/guides/hono">Hono TypeScript API middleware</a><br />
@@ -934,6 +979,9 @@ deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
         <a href="/guides/nodejs-express-fastify">Node.js, Bun, Express, and Fastify without Prometheus</a><br />
         <a href="/guides/cron-background-job-monitoring">Cron jobs, stalled queues, and retry storms</a><br />
         <a href="/guides/slack-discord-pagerduty-webhook-alerts">Route signed alerts to Slack, Discord, PagerDuty, and GitHub</a><br />
+        <a href="/guides/silent-conversion-drop-alerts">Why error trackers miss silent signup and checkout drops</a><br />
+        <a href="/guides/lightweight-anomaly-detection-without-prometheus">Lightweight event anomaly alerts without Prometheus or static thresholds</a><br />
+        <a href="/guides/welford-poisson-anomaly-detection-typescript">Welford's algorithm and Poisson tail checks in TypeScript</a><br />
         <a href="/guides">Browse all guides</a>
       </p>
       </main>
@@ -941,11 +989,13 @@ deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
       <div class="footer">
         <span>anomalisa</span>
         <div class="footer-links">
+          <a href="/calculator">Calculator</a>
           <a href="/guides">Guides</a>
           <a href="/app">Dashboard</a>
           <a href="https://github.com/uriva/anomalisa" target="_blank"
           >GitHub</a>
-          <a href="https://www.npmjs.com/package/anomalisa" target="_blank">npm</a>
+          <a href="https://www.npmjs.com/package/anomalisa"
+            target="_blank">npm</a>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>
         </div>
@@ -1041,6 +1091,18 @@ deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
       });
 
       wrap.appendChild(btn);
+    });
+
+    document.querySelectorAll("[data-docs-cta]").forEach((link) => {
+      link.addEventListener("click", () => {
+        const href = link.getAttribute("href") ?? "";
+        window.posthog?.capture("cta_clicked", {
+          source: "docs",
+          target: link.dataset.docsCta ?? href,
+          href,
+          path: window.location.pathname,
+        });
+      });
     });
     </script>
   </body>

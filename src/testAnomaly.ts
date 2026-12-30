@@ -1,6 +1,10 @@
 import { z } from "zod/v4";
 import { captureServerEvent } from "./analytics.ts";
-import { type ProjectWithOwner, withOwnedProject } from "./db.ts";
+import {
+  type AuthenticatedUser,
+  type ProjectWithOwner,
+  withOwnedProject,
+} from "./db.ts";
 import { sendTestAnomalyAlert } from "./email.ts";
 
 const testAnomalyBodySchema = z.object({
@@ -20,21 +24,20 @@ type TestAnomalyResult = {
   body: Record<string, string | boolean>;
 };
 
-const sendForProject = ({
-  id,
-  name,
-  owner,
-}: ProjectWithOwner): Promise<TestAnomalyResult> =>
-  sendTestAnomalyAlert(owner.email, name, id)
+const sendForProject = (
+  { id, name }: ProjectWithOwner,
+  { email }: AuthenticatedUser,
+): Promise<TestAnomalyResult> =>
+  sendTestAnomalyAlert(email, name, id)
     .then(() =>
-      captureServerEvent(owner.email, "test_anomaly_sent", {
+      captureServerEvent(email, "test_anomaly_sent", {
         projectId: id,
         projectName: name,
       })
     )
     .then(() => ({
       status: 200,
-      body: { ok: true, sentTo: owner.email },
+      body: { ok: true, sentTo: email },
     }))
     .catch((err) => ({
       status: 500,
@@ -55,5 +58,5 @@ export const handleTestAnomalyRequest = (
       const parsed = testAnomalyBodySchema.safeParse(parseJsonText(bodyText));
       return parsed.success ? parsed.data : null;
     },
-    (project) => sendForProject(project),
+    (project, _data, user) => sendForProject(project, user),
   );

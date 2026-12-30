@@ -6,19 +6,49 @@ import {
   type ProjectWithOwner,
   withOwnedProject,
 } from "./db.ts";
-import { sendSetupSnippetEmail } from "./email.ts";
+import { emailFetch } from "./email.ts";
 import { hourMs, msToBucket } from "./format.ts";
+import { siteOrigin } from "./guides.ts";
+import { escapeHtml } from "./page.ts";
 import { getTurso } from "./turso.ts";
 
 export const maxSetupSnippetEmailsPerHour = 5;
 
+export type QuickstartStack = "ts" | "nextjs" | "edge" | "batching" | "curl";
+
+const quickstartStackSchema = z.enum([
+  "ts",
+  "nextjs",
+  "edge",
+  "batching",
+  "curl",
+]);
+
+const stackLabels: Record<QuickstartStack, string> = {
+  ts: "TypeScript / JavaScript",
+  nextjs: "Next.js",
+  edge: "Cloudflare / Hono",
+  batching: "Batching",
+  curl: "cURL",
+};
+
+const agentmailBaseUrl = "https://api.theagentmail.net/v1";
+const defaultAgentmailAccountId = "12dece4a-771d-4bbf-b374-8bc2d8870c7b";
 const rateLimitProjectKey = "__setup_snippet__";
 const rateLimitEventKey = "setup_snippet";
 
 const setupSnippetBodySchema = z.object({
   token: z.string().min(1).optional(),
   projectToken: z.string().min(1).optional(),
+  stack: z.string().optional().catch(undefined),
 });
+
+export const normalizeQuickstartStack = (
+  raw: string | undefined,
+): QuickstartStack => {
+  const parsed = quickstartStackSchema.safeParse(raw?.trim().toLowerCase());
+  return parsed.success ? parsed.data : "ts";
+};
 
 const parseJsonText = (text: string) => {
   try {
@@ -30,12 +60,202 @@ const parseJsonText = (text: string) => {
 
 const parseSetupSnippetBody = (
   bodyText: string,
-): { token: string } | null => {
+): { token: string; stack: QuickstartStack } | null => {
   const parsed = setupSnippetBodySchema.safeParse(parseJsonText(bodyText));
   const token = parsed.success
     ? (parsed.data.token ?? parsed.data.projectToken ?? "").trim()
     : "";
-  return token ? { token } : null;
+  return token
+    ? {
+      token,
+      stack: normalizeQuickstartStack(
+        parsed.success ? parsed.data.stack : undefined,
+      ),
+    }
+    : null;
+};
+
+const buildCurlSnippet = (projectToken: string): string =>
+  `curl -X POST ${siteOrigin}/ \\
+  -H "Content-Type: application/json" \\
+  -d '${
+    JSON.stringify({
+      endpoint: "sendEvent",
+      payload: {
+        token: projectToken,
+        userId: "user-1",
+        eventName: "signup",
+      },
+    }).replaceAll("'", "'\\''")
+  }'`;
+
+const buildStackSnippet = (
+  stack: QuickstartStack,
+  projectToken: string,
+): string => {
+  const tokenJson = JSON.stringify(projectToken);
+  return stack === "nextjs"
+    ? `// npm install anomalisa - app/api/signup/route.ts
+import { NextResponse, after } from "next/server";
+import { sendEvent } from "anomalisa";
+
+export const POST = async (req: Request) => {
+  const { userId } = await req.json();
+  after(() =>
+    sendEvent({
+      token: ${tokenJson},
+      userId,
+      eventName: "signup",
+    }).catch(() => {}),
+  );
+  return NextResponse.json({ ok: true });
+};`
+    : stack === "edge"
+    ? `// npm install anomalisa
+import { Hono } from "hono";
+import { sendEvent } from "anomalisa";
+
+const app = new Hono();
+
+app.post("/api/signup", (c) => {
+  c.executionCtx.waitUntil(
+    sendEvent({
+      token: ${tokenJson},
+      userId: c.req.header("cf-ray") ?? "anon",
+      eventName: "signup",
+    }).catch(() => {}),
+  );
+  return c.json({ ok: true });
+});
+
+export default app;`
+    : stack === "batching"
+    ? `// npm install anomalisa
+import { createEventBatcher, sendEvents } from "anomalisa";
+
+const batcher = createEventBatcher({
+  token: ${tokenJson},
+  flushIntervalMs: 10_000,
+});
+
+batcher.record("signup", "user-1");
+await batcher.flush();
+
+// Or send a batch directly:
+await sendEvents({
+  token: ${tokenJson},
+  events: [{ eventName: "signup", userId: "user-1", count: 1 }],
+});`
+    : stack === "curl"
+    ? buildCurlSnippet(projectToken)
+    : `npm install anomalisa
+
+import { sendEvent } from "anomalisa";
+
+await sendEvent({
+  token: ${tokenJson},
+  userId: "user-1",
+  eventName: "signup",
+});`;
+};
+
+export const buildSetupSnippetEmailText = (
+  projectName: string,
+  projectToken: string,
+  stack: QuickstartStack,
+): string => {
+  const primary = buildStackSnippet(stack, projectToken);
+  const label = stackLabels[stack];
+  return [
+    `Anomalisa setup snippet for ${projectName}`,
+    "",
+    `Project token: ${projectToken}`,
+    "",
+    `1. Send your first event (${label}):`,
+    "",
+    primary,
+    ...(stack === "curl" ? [] : [
+      "",
+      "2. Or test right away with cURL:",
+      "",
+      buildCurlSnippet(projectToken),
+    ]),
+    "",
+    `Dashboard: ${siteOrigin}/app`,
+    `Docs: ${siteOrigin}/docs`,
+  ].join("\n");
+};
+
+export const buildSetupSnippetEmailHtml = (
+  projectName: string,
+  projectToken: string,
+  stack: QuickstartStack,
+): string => {
+  const safeName = escapeHtml(projectName);
+  const safeToken = escapeHtml(projectToken);
+  const safeLabel = escapeHtml(stackLabels[stack]);
+  const safePrimary = escapeHtml(buildStackSnippet(stack, projectToken));
+  const codeBlockStyle =
+    "background-color: #0f172a; color: #e2e8f0; border-radius: 6px; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.5; overflow-x: auto; white-space: pre; margin: 8px 0 16px 0;";
+  const curlSection = stack === "curl"
+    ? ""
+    : `<div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b;">cURL</div>
+          <pre style="${codeBlockStyle}">${
+      escapeHtml(buildCurlSnippet(projectToken))
+    }</pre>`;
+  return `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 24px;">
+      <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background-color: #0f172a; padding: 24px; color: #ffffff;">
+          <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; color: #94a3b8; margin-bottom: 4px;">anomalisa setup</div>
+          <h1 style="margin: 0; font-size: 20px; font-weight: 700; color: #ffffff; line-height: 1.2;">Setup snippet for ${safeName}</h1>
+        </div>
+        <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+          <p style="margin: 0 0 12px 0;">Here is your project token and copy-paste setup snippet so you can wire up <strong>${safeName}</strong> from your laptop:</p>
+          <p style="margin: 0 0 16px 0; font-size: 13px;"><strong>Project token:</strong> <code style="background-color: #f1f5f9; padding: 2px 6px; border-radius: 4px; word-break: break-all;">${safeToken}</code></p>
+          <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b;">${safeLabel}</div>
+          <pre style="${codeBlockStyle}">${safePrimary}</pre>
+          ${curlSection}
+          <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #f1f5f9; font-size: 13px;">
+            <a href="${siteOrigin}/app" style="color: #1d4ed8; font-weight: 600; text-decoration: none; margin-right: 16px;">Open Dashboard</a>
+            <a href="${siteOrigin}/docs" style="color: #1d4ed8; font-weight: 600; text-decoration: none;">Read Docs</a>
+          </div>
+        </div>
+      </div>
+    </div>`;
+};
+
+const sendStackSetupSnippetEmail = async (
+  toEmail: string,
+  projectName: string,
+  projectToken: string,
+  stack: QuickstartStack,
+): Promise<Response> => {
+  const accountId = Deno.env.get("AGENTMAIL_ACCOUNT_ID") ??
+    defaultAgentmailAccountId;
+  const response = await emailFetch(
+    `${agentmailBaseUrl}/accounts/${accountId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${Deno.env.get("AGENTMAIL_API_KEY") ?? ""}`,
+      },
+      body: JSON.stringify({
+        to: [toEmail],
+        subject: `[Anomalisa] Setup snippet for ${projectName}`,
+        html: buildSetupSnippetEmailHtml(projectName, projectToken, stack),
+        text: buildSetupSnippetEmailText(projectName, projectToken, stack),
+      }),
+    },
+  );
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(
+      `Email send failed: ${response.status} ${response.statusText} ${body}`,
+    );
+  }
+  return response;
 };
 
 const consumeSetupSnippetQuotaDb = async (
@@ -73,15 +293,22 @@ export type SetupSnippetResult = {
 const sendSnippetForOwnedProject = (
   project: ProjectWithOwner,
   user: AuthenticatedUser,
+  stack: QuickstartStack,
 ): Promise<SetupSnippetResult> =>
   consumeSetupSnippetQuota(user.id, Date.now())
     .then((allowed): Promise<SetupSnippetResult> =>
       allowed
-        ? sendSetupSnippetEmail(user.email, project.name, project.token)
+        ? sendStackSetupSnippetEmail(
+          user.email,
+          project.name,
+          project.token,
+          stack,
+        )
           .then(() =>
             captureServerEvent(user.email, "setup_snippet_emailed", {
               projectId: project.id,
               projectName: project.name,
+              stack,
             })
           )
           .then(() => ({
@@ -111,5 +338,6 @@ export const handleSetupSnippetRequest = (
   withOwnedProject(
     req,
     () => parseSetupSnippetBody(bodyText),
-    (project, _data, user) => sendSnippetForOwnedProject(project, user),
+    (project, data, user) =>
+      sendSnippetForOwnedProject(project, user, data.stack),
   );

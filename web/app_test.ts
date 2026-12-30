@@ -181,7 +181,7 @@ Deno.test("web/app.html quickstart includes TypeScript, Next.js, Cloudflare / Ho
   assertStringIncludes(tabsBlock, ">cURL<");
 });
 
-Deno.test("web/app.html wires Email me this setup snippet button with /api/send-setup-snippet and PostHog event", async () => {
+Deno.test("web/app.html wires Email me this setup snippet button with stack param and avoids client double-count", async () => {
   const html = await readAppHtml();
   const detailBlock = extractSection(
     html,
@@ -191,7 +191,16 @@ Deno.test("web/app.html wires Email me this setup snippet button with /api/send-
   assertStringIncludes(detailBlock, 'id="email-quickstart"');
   assertStringIncludes(detailBlock, "Email me this setup snippet");
   assertStringIncludes(detailBlock, 'fetch("/api/send-setup-snippet"');
-  assertStringIncludes(detailBlock, '"setup_snippet_emailed"');
+  assertStringIncludes(detailBlock, "stack: activeQuickstartTab");
+  assertFalse(
+    html.includes('"setup_snippet_emailed"'),
+    "setup_snippet_emailed must only be captured server-side to avoid PostHog double-counting",
+  );
+  assertFalse(
+    html.includes('"test_anomaly_sent"'),
+    "test_anomaly_sent must only be captured server-side to avoid PostHog double-counting",
+  );
+  assertStringIncludes(detailBlock, '"quickstart_tab_switched"');
 
   const fetchIdx = detailBlock.indexOf('fetch("/api/send-setup-snippet"');
   assertStringIncludes(
@@ -200,7 +209,28 @@ Deno.test("web/app.html wires Email me this setup snippet button with /api/send-
   );
 });
 
-Deno.test("web/app.html login screen includes free-tier expectation and spam-folder hint", async () => {
+Deno.test("web/app.html persists source attribution params in sessionStorage and attaches them to funnel events", async () => {
+  const html = await readAppHtml();
+  assertStringIncludes(html, "sessionStorage");
+  assertStringIncludes(html, '"app_entry_source"');
+  ["from", "cta", "slug", "mode"].forEach((key) =>
+    assertStringIncludes(html, `"${key}"`)
+  );
+  const loginBlock = extractSection(
+    html,
+    "const renderLogin =",
+    "const renderProjectList =",
+  );
+  assertStringIncludes(loginBlock, "...entrySource");
+  const listBlock = extractSection(
+    html,
+    "const renderProjectList =",
+    "const renderProjectDetail =",
+  );
+  assertStringIncludes(listBlock, "...entrySource");
+});
+
+Deno.test("web/app.html login screen includes free-tier expectation, spam-folder hint, and zero-login escape hatch", async () => {
   const html = await readAppHtml();
   const loginBlock = extractSection(
     html,
@@ -211,6 +241,11 @@ Deno.test("web/app.html login screen includes free-tier expectation and spam-fol
     loginBlock,
     "Free for 100,000 events/month, no credit card needed",
   );
+  assertStringIncludes(loginBlock, "Just exploring?");
+  assertStringIncludes(loginBlock, 'href="/calculator"');
+  assertStringIncludes(loginBlock, "Try the no-login calculator");
+  assertStringIncludes(loginBlock, 'href="/docs"');
+  assertStringIncludes(loginBlock, "read the docs");
   const codeSection = extractSection(
     loginBlock,
     'id="code-section"',

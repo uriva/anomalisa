@@ -274,7 +274,7 @@ Deno.test("POST /api/test-anomaly and POST / sendTestAnomaly reject public token
   })();
 });
 
-Deno.test("web/app.html includes Send Test Anomaly button wired to /api/test-anomaly with authHeaders", async () => {
+Deno.test("web/app.html includes Send Test Anomaly button wired to /api/test-anomaly with authHeaders and avoids client double-count", async () => {
   const html = await Deno.readTextFile(
     new URL("../web/app.html", import.meta.url),
   );
@@ -284,5 +284,10 @@ Deno.test("web/app.html includes Send Test Anomaly button wired to /api/test-ano
   assertStringIncludes(
     html.slice(start, start + 140),
     "headers: authHeaders()",
+  );
+  assertEquals(
+    html.includes('"test_anomaly_sent"'),
+    false,
+    "test_anomaly_sent must only be captured server-side to avoid PostHog double-counting",
   );
 });

@@ -627,66 +627,73 @@ export const analyzeConversionDrop = ({
 };
 
 const posthogScript = `<script>
-    !function (t, e) {
-      var o, n, p, r;
-      e.__SV || (window.posthog = e,
-        e._i = [],
-        e.init = function (i, s, a) {
-          function g(t, e) {
-            var o = e.split(".");
-            2 == o.length && (t = t[o[0]], e = o[1]),
-              t[e] = function () {
-                t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
-              };
+    if (
+      !navigator.webdriver &&
+      !/HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium/i.test(
+        navigator.userAgent || "",
+      )
+    ) {
+      !function (t, e) {
+        var o, n, p, r;
+        e.__SV || (window.posthog = e,
+          e._i = [],
+          e.init = function (i, s, a) {
+            function g(t, e) {
+              var o = e.split(".");
+              2 == o.length && (t = t[o[0]], e = o[1]),
+                t[e] = function () {
+                  t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+                };
+            }
+            (p = t.createElement("script")).type = "text/javascript",
+              p.crossOrigin = "anonymous",
+              p.async = !0,
+              p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
+                "/static/array.js",
+              (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
+            var u = e;
+            for (
+              void 0 !== a ? u = e[a] = [] : a = "posthog",
+                u.people = u.people || [],
+                u.toString = function (t) {
+                  var e = "posthog";
+                  return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
+                },
+                u.people.toString = function () {
+                  return u.toString(1) + ".people (stub)";
+                },
+                o =
+                  "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
+                    .split(" "),
+                n = 0;
+              n < o.length;
+              n++
+            ) g(u, o[n]);
+            e._i.push([i, s, a]);
+          },
+          e.__SV = 1);
+      }(document, window.posthog || []);
+      window.posthog.init("${defaultPosthogKey}", {
+        api_host: "${defaultPosthogHost}",
+        person_profiles: "identified_only",
+        capture_pageview: true,
+        capture_exceptions: true,
+        before_send: function (event) {
+          if (event && event.event === "$exception") {
+            var msg = (event.properties && event.properties.$exception_message) || "";
+            if (
+              msg.includes("ResizeObserver") || msg.includes("Script error.") ||
+              msg.includes("chrome-extension://") ||
+              msg.includes("moz-extension://") ||
+              msg.includes("Object Not Found Matching Id")
+            ) {
+              return null;
+            }
           }
-          (p = t.createElement("script")).type = "text/javascript",
-            p.crossOrigin = "anonymous",
-            p.async = !0,
-            p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
-              "/static/array.js",
-            (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
-          var u = e;
-          for (
-            void 0 !== a ? u = e[a] = [] : a = "posthog",
-              u.people = u.people || [],
-              u.toString = function (t) {
-                var e = "posthog";
-                return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
-              },
-              u.people.toString = function () {
-                return u.toString(1) + ".people (stub)";
-              },
-              o =
-                "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
-                  .split(" "),
-              n = 0;
-            n < o.length;
-            n++
-          ) g(u, o[n]);
-          e._i.push([i, s, a]);
+          return event;
         },
-        e.__SV = 1);
-    }(document, window.posthog || []);
-    posthog.init("${defaultPosthogKey}", {
-      api_host: "${defaultPosthogHost}",
-      person_profiles: "identified_only",
-      capture_pageview: true,
-      capture_exceptions: true,
-      before_send: function (event) {
-        if (event && event.event === "$exception") {
-          var msg = (event.properties && event.properties.$exception_message) || "";
-          if (
-            msg.includes("ResizeObserver") || msg.includes("Script error.") ||
-            msg.includes("chrome-extension://") ||
-            msg.includes("moz-extension://") ||
-            msg.includes("Object Not Found Matching Id")
-          ) {
-            return null;
-          }
-        }
-        return event;
-      },
-    });
+      });
+    }
     </script>`;
 
 const calculatorStyles = `
@@ -1976,6 +1983,13 @@ const clientScript = () =>
       if (shouldTrack) trackRun("conversion", r.adjustedAlert ? "alert" : falseAlarmPrevented ? "false_alarm_prevented" : "quiet", r.rows.length);
     };
 
+    const syncAppCtaLinks = () => {
+      const href = "/app?from=calculator&mode=" + state.mode;
+      document.querySelectorAll("[data-calc-app-cta]").forEach((link) => {
+        link.setAttribute("href", href);
+      });
+    };
+
     const setMode = (mode, track) => {
       state.mode = mode === "conversion" ? "conversion" : "counts";
       const isCounts = state.mode === "counts";
@@ -1983,6 +1997,7 @@ const clientScript = () =>
       els.tabConv.setAttribute("aria-selected", String(!isCounts));
       els.panelCounts.hidden = !isCounts;
       els.panelConv.hidden = isCounts;
+      syncAppCtaLinks();
       if (isCounts) renderCounts(false);
       else renderConversion(false);
       if (track) window.posthog?.capture("calculator_mode_switched", { mode: state.mode });
@@ -2100,6 +2115,17 @@ const clientScript = () =>
           target: link.dataset.calcCta || "",
           href: link.getAttribute("href") || "",
           mode: state.mode,
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-calc-app-cta]").forEach((link) => {
+      link.addEventListener("click", () => {
+        link.setAttribute("href", "/app?from=calculator&mode=" + state.mode);
+        window.posthog?.capture("cta_clicked", {
+          page: "calculator",
+          mode: state.mode,
+          target: "/app",
         });
       });
     });
@@ -2252,7 +2278,7 @@ export const renderCalculatorPage = (): string => {
         <a href="/calculator" class="nav-link" aria-current="page">Calculator</a>
         <a href="/guides" class="nav-link">Guides</a>
         <a href="/docs" class="nav-link">Docs</a>
-        <a href="/app" class="nav-cta">Open App</a>
+        <a href="/app?from=calculator&mode=counts" class="nav-cta" data-calc-app-cta="true">Open App</a>
       </nav>
     </div>
   </header>
@@ -2340,7 +2366,7 @@ export const renderCalculatorPage = (): string => {
           <div class="inline-cta">
             <p><strong>Automate this check on your live event stream</strong>, free for 100,000 events/month.</p>
             <div class="cta-actions">
-              <a href="/app" class="btn btn-primary" data-calc-cta="inline-app">Open dashboard</a>
+              <a href="/app?from=calculator&mode=counts" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
               <a href="/docs" class="btn btn-secondary" data-calc-cta="inline-docs">Read docs</a>
             </div>
           </div>
@@ -2417,7 +2443,7 @@ export const renderCalculatorPage = (): string => {
           <div class="inline-cta">
             <p><strong>Automate this check on your live event stream</strong>, free for 100,000 events/month.</p>
             <div class="cta-actions">
-              <a href="/app" class="btn btn-primary" data-calc-cta="inline-app">Open dashboard</a>
+              <a href="/app?from=calculator&mode=counts" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
               <a href="/docs" class="btn btn-secondary" data-calc-cta="inline-docs">Read docs</a>
             </div>
           </div>
@@ -2431,7 +2457,7 @@ export const renderCalculatorPage = (): string => {
         Send events with one function call. Anomalisa learns baselines automatically, filters sticky-user noise, and emails you when something actually breaks.
       </p>
       <div class="cta-actions">
-        <a href="/app" class="btn btn-primary" data-calc-cta="bottom-app">Create free project</a>
+        <a href="/app?from=calculator&mode=counts" class="btn btn-primary" data-calc-cta="bottom-app" data-calc-app-cta="true">Create free project</a>
         <a href="/docs" class="btn btn-secondary" data-calc-cta="bottom-docs">Read API docs</a>
       </div>
     </section>
@@ -2443,7 +2469,7 @@ export const renderCalculatorPage = (): string => {
         <a href="/calculator">Calculator</a>
         <a href="/guides">Guides</a>
         <a href="/docs">Docs</a>
-        <a href="/app">Dashboard</a>
+        <a href="/app?from=calculator&mode=counts" data-calc-app-cta="true">Dashboard</a>
         <a href="/privacy">Privacy</a>
         <a href="/terms">Terms</a>
       </div>

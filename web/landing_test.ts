@@ -89,7 +89,7 @@ Deno.test("web/index.html includes pricing section with generous free tier and a
   // Active Pro upgrade CTA
   assertStringIncludes(
     normalizedHtml,
-    '<a href="/app?upgrade=pro" class="btn btn-primary pricing-btn">Upgrade to Pro</a>',
+    '<a href="/app?upgrade=pro&from=landing&cta=pricing_pro" class="btn btn-primary pricing-btn" data-landing-cta="pricing_pro">Upgrade to Pro</a>',
   );
   assertEquals(normalizedHtml.includes("Coming soon"), false);
 
@@ -103,7 +103,11 @@ Deno.test("web/index.html includes all key outbound and navigation links", async
     new URL("./index.html", import.meta.url),
   );
 
-  assertStringIncludes(html, 'href="/app"');
+  assertStringIncludes(html, 'href="/app?from=landing&cta=nav"');
+  assertStringIncludes(html, 'href="/app?from=landing&cta=hero"');
+  assertStringIncludes(html, 'href="/app?from=landing&cta=quickstart"');
+  assertStringIncludes(html, 'href="/app?from=landing&cta=pricing"');
+  assertStringIncludes(html, 'href="/app?from=landing&cta=bottom"');
   assertStringIncludes(html, 'href="/docs"');
   assertStringIncludes(html, 'href="https://github.com/uriva/anomalisa"');
   assertStringIncludes(html, 'href="https://www.npmjs.com/package/anomalisa"');
@@ -359,7 +363,7 @@ Deno.test("web/index.html playground ends with /app and /guides/conversion-drop-
   );
   assert(playgroundMatch, "Expected #playground section in web/index.html");
   const normalized = playgroundMatch[1].replace(/\s+/g, " ");
-  assertStringIncludes(normalized, 'href="/app"');
+  assertStringIncludes(normalized, 'href="/app?from=landing&cta=playground"');
   assertStringIncludes(normalized, "Try this on your own events");
   assertStringIncludes(normalized, 'href="/guides/conversion-drop-alerts"');
   assertStringIncludes(
@@ -442,7 +446,33 @@ Deno.test("web/index.html quickstart includes inline /app token link above code 
     tokenLinkIdx < snippetIdx,
     "Expected inline /app token CTA before quickstart code snippet",
   );
-  assertStringIncludes(quickstart, 'href="/app"');
+  assertStringIncludes(quickstart, 'href="/app?from=landing&cta=quickstart"');
+});
+
+Deno.test("web/index.html tracks cta_clicked across landing /app CTAs without blocking navigation", async () => {
+  const html = await readLandingHtml();
+  [
+    "nav",
+    "hero",
+    "quickstart",
+    "playground",
+    "pricing",
+    "pricing_pro",
+    "bottom",
+  ]
+    .forEach((cta) => assertStringIncludes(html, `data-landing-cta="${cta}"`));
+  const listenerMatch = html.match(
+    /document\.querySelectorAll\("\[data-landing-cta\]"\)[\s\S]*?\}\);/,
+  );
+  assert(listenerMatch, "Expected click listener on [data-landing-cta] links");
+  assertStringIncludes(
+    listenerMatch[0],
+    'window.posthog?.capture("cta_clicked"',
+  );
+  assertStringIncludes(listenerMatch[0], 'page: "landing"');
+  assertStringIncludes(listenerMatch[0], "cta:");
+  assertStringIncludes(listenerMatch[0], "target:");
+  assertEquals(listenerMatch[0].includes("preventDefault"), false);
 });
 
 Deno.test("web/index.html includes FAQPage JSON-LD matching visible FAQ items", async () => {

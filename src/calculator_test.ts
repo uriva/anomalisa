@@ -22,7 +22,7 @@ const normalizeWhitespace = (value: string) =>
 
 const extractPosthogSnippet = (html: string) => {
   const match = html.match(
-    /<script>\s*!function \(t, e\) \{[\s\S]*?posthog\.init\([\s\S]*?\);\s*<\/script>/,
+    /<script>[\s\S]*?posthog\.init\([\s\S]*?\);[\s\S]*?<\/script>/,
   );
   assert(match, "Expected PostHog init <script> block");
   return normalizeWhitespace(match[0]);
@@ -254,12 +254,16 @@ Deno.test("GET and HEAD /calculator serve 200 SEO-ready page with valid JSON-LD,
     "calculator_preset_loaded",
     "calculator_share_copied",
     "calculator_cta_clicked",
+    "cta_clicked",
   ].forEach((eventName) => assertStringIncludes(html, eventName));
 
   assertStringIncludes(html, "Your data never leaves your browser");
   assertStringIncludes(html, "Copy shareable link");
   assertStringIncludes(html, "100,000 events/month");
-  assertStringIncludes(html, 'href="/app"');
+  assertStringIncludes(html, 'href="/app?from=calculator&mode=counts"');
+  assertStringIncludes(html, 'page: "calculator"');
+  assertStringIncludes(html, 'target: "/app"');
+  assertStringIncludes(html, '"/app?from=calculator&mode=" + state.mode');
   assertStringIncludes(html, 'href="/docs"');
   assertStringIncludes(html, "@media (max-width: 680px)");
   assertStringIncludes(html, "min-height: 44px");

@@ -13,9 +13,12 @@ import {
 } from "./email.ts";
 import { httpHandler } from "./server.ts";
 import {
+  buildSetupSnippetEmailHtml,
+  buildSetupSnippetEmailText,
   handleSetupSnippetRequest,
   injectConsumeSetupSnippetQuota,
   maxSetupSnippetEmailsPerHour,
+  normalizeQuickstartStack,
 } from "./setupSnippet.ts";
 
 type CapturedAnalytics = {
@@ -210,8 +213,121 @@ Deno.test("POST /api/send-setup-snippet ignores recipient overrides and sends ON
     properties: {
       projectId: sampleProject.id,
       projectName: sampleProject.name,
+      stack: "ts",
     },
   }]);
+});
+
+Deno.test("normalizeQuickstartStack validates known stacks and falls back to ts", () => {
+  assertEquals(normalizeQuickstartStack("ts"), "ts");
+  assertEquals(normalizeQuickstartStack("nextjs"), "nextjs");
+  assertEquals(normalizeQuickstartStack("edge"), "edge");
+  assertEquals(normalizeQuickstartStack("batching"), "batching");
+  assertEquals(normalizeQuickstartStack("curl"), "curl");
+  assertEquals(normalizeQuickstartStack("  NEXTJS "), "nextjs");
+  assertEquals(normalizeQuickstartStack("python"), "ts");
+  assertEquals(normalizeQuickstartStack(""), "ts");
+  assertEquals(normalizeQuickstartStack(undefined), "ts");
+});
+
+Deno.test("buildSetupSnippetEmailText and Html render stack-specific snippets for ts, nextjs, edge, batching, and curl", () => {
+  const nextjsText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-123",
+    "nextjs",
+  );
+  assertStringIncludes(nextjsText, "Next.js");
+  assertStringIncludes(nextjsText, "next/server");
+  assertStringIncludes(nextjsText, "after(");
+  assertStringIncludes(nextjsText, "tok-123");
+  const nextjsHtml = buildSetupSnippetEmailHtml(
+    "<Launchpad>",
+    "tok-123",
+    "nextjs",
+  );
+  assertStringIncludes(nextjsHtml, "&lt;Launchpad&gt;");
+  assertStringIncludes(nextjsHtml, "Next.js");
+  assertStringIncludes(nextjsHtml, "next/server");
+
+  const edgeText = buildSetupSnippetEmailText("Launchpad", "tok-123", "edge");
+  assertStringIncludes(edgeText, "Cloudflare / Hono");
+  assertStringIncludes(edgeText, "waitUntil");
+  assertStringIncludes(edgeText, "hono");
+
+  const batchingText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-123",
+    "batching",
+  );
+  assertStringIncludes(batchingText, "Batching");
+  assertStringIncludes(batchingText, "createEventBatcher");
+  assertStringIncludes(batchingText, "sendEvents");
+
+  const curlText = buildSetupSnippetEmailText("Launchpad", "tok-123", "curl");
+  assertStringIncludes(curlText, "cURL");
+  assertStringIncludes(curlText, "curl -X POST https://anomalisa.uriv.me/");
+  assertEquals(curlText.split("curl -X POST").length - 1, 1);
+  const curlHtml = buildSetupSnippetEmailHtml("Launchpad", "tok-123", "curl");
+  assertEquals(curlHtml.split("curl -X POST").length - 1, 1);
+});
+
+Deno.test("POST /api/send-setup-snippet emails matching stack snippet and records stack in PostHog", async () => {
+  const captured: CapturedEmail[] = [];
+  const analytics: CapturedAnalytics[] = [];
+
+  await pipe(
+    injectCaptureServerEvent(makeAnalyticsRecorder(analytics)),
+    injectVerifyUserToken(stubVerifyUser),
+    injectProjectLookup(stubProjectLookup),
+    injectConsumeSetupSnippetQuota(
+      makeInMemoryQuota(maxSetupSnippetEmailsPerHour),
+    ),
+    injectEmailFetch(makeEmailRecorder(captured)),
+  )(async () => {
+    const nextRes = await httpHandler(
+      makePostRequest(
+        JSON.stringify({ token: sampleProject.token, stack: "nextjs" }),
+        ownerBearer,
+      ),
+    );
+    assertEquals(nextRes.status, 200);
+    await nextRes.body?.cancel();
+
+    const invalidStackRes = await httpHandler(
+      makePostRequest(
+        JSON.stringify({ token: sampleProject.token, stack: "ruby" }),
+        ownerBearer,
+      ),
+    );
+    assertEquals(invalidStackRes.status, 200);
+    await invalidStackRes.body?.cancel();
+  })();
+
+  assertEquals(captured.length, 2);
+  assertStringIncludes(captured[0].text, "next/server");
+  assertStringIncludes(captured[0].html, "next/server");
+  assertStringIncludes(captured[1].text, "TypeScript / JavaScript");
+  assertStringIncludes(captured[1].html, "TypeScript / JavaScript");
+  assertEquals(analytics, [
+    {
+      distinctId: "dev@example.test",
+      event: "setup_snippet_emailed",
+      properties: {
+        projectId: sampleProject.id,
+        projectName: sampleProject.name,
+        stack: "nextjs",
+      },
+    },
+    {
+      distinctId: "dev@example.test",
+      event: "setup_snippet_emailed",
+      properties: {
+        projectId: sampleProject.id,
+        projectName: sampleProject.name,
+        stack: "ts",
+      },
+    },
+  ]);
 });
 
 Deno.test("POST /api/send-setup-snippet enforces rate limit and returns 429 after max emails per hour", async () => {

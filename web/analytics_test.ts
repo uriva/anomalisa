@@ -52,16 +52,21 @@ const runPosthogSnippetWithEnv = (
   };
 };
 
-Deno.test("web/index.html, web/app.html, and /calculator share the bot/webdriver-guarded PostHog init", async () => {
-  const [indexHtml, appHtml] = await Promise.all([
+Deno.test("web/index.html, web/app.html, web/docs.html, /calculator, and /guides share the bot/webdriver-guarded PostHog init", async () => {
+  const [indexHtml, appHtml, docsHtml, guidesRes] = await Promise.all([
     Deno.readTextFile(new URL("./index.html", import.meta.url)),
     Deno.readTextFile(new URL("./app.html", import.meta.url)),
+    Deno.readTextFile(new URL("./docs.html", import.meta.url)),
+    httpHandler(new Request("https://anomalisa.uriv.me/guides")),
   ]);
   const calcHtml = renderCalculatorPage();
+  const guidesHtml = await guidesRes.text();
 
   const indexSnippet = extractPosthogSnippet(indexHtml);
   assertEquals(extractPosthogSnippet(appHtml), indexSnippet);
+  assertEquals(extractPosthogSnippet(docsHtml), indexSnippet);
   assertEquals(extractPosthogSnippet(calcHtml), indexSnippet);
+  assertEquals(extractPosthogSnippet(guidesHtml), indexSnippet);
 
   const scriptBody = extractPosthogScriptBlock(indexHtml);
   assertStringIncludes(scriptBody, "navigator.webdriver");

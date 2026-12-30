@@ -63,7 +63,7 @@ Deno.test("README.md mentions conversionDrop and does not point to missing webho
   assertFalse(readme.toLowerCase().includes("missing webhook"));
 });
 
-Deno.test("web/docs.html links to all 8 framework and use-case guides", async () => {
+Deno.test("web/docs.html links to all 11 framework, problem, and use-case guides", async () => {
   const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
   assertStringIncludes(html, "Framework &amp; use-case guides");
   [
@@ -76,6 +76,9 @@ Deno.test("web/docs.html links to all 8 framework and use-case guides", async ()
     "/guides/nodejs-express-fastify",
     "/guides/cron-background-job-monitoring",
     "/guides/slack-discord-pagerduty-webhook-alerts",
+    "/guides/silent-conversion-drop-alerts",
+    "/guides/lightweight-anomaly-detection-without-prometheus",
+    "/guides/welford-poisson-anomaly-detection-typescript",
   ].forEach((href) => assertStringIncludes(html, `href="${href}"`));
 });
 
@@ -130,6 +133,7 @@ Deno.test("web/docs.html includes a semantic h1, sequential headings, and top na
   });
   const navMatch = html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/);
   assert(navMatch, "Expected top <nav> in web/docs.html");
+  assertStringIncludes(navMatch[1], 'href="/calculator"');
   assertStringIncludes(navMatch[1], 'href="/guides"');
   assertStringIncludes(navMatch[1], 'href="/app"');
 });
@@ -160,7 +164,7 @@ Deno.test("web/docs.html renders semantic pre code blocks with accessible Copy b
   assertStringIncludes(html, 'btn.type = "button"');
 });
 
-Deno.test("web/docs.html renders top CTA bar linking to /app, /#playground, and /guides", async () => {
+Deno.test("web/docs.html renders top CTA bar, detection math, and footer /calculator links with attribution, cta_clicked, and bot guard", async () => {
   const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
   const ctaMatch = html.match(
     /<div class="docs-cta-bar"[^>]*>([\s\S]*?)<\/div>/,
@@ -171,12 +175,34 @@ Deno.test("web/docs.html renders top CTA bar linking to /app, /#playground, and 
     ctaMatch.index !== undefined && ctaMatch.index < installIdx,
     "Expected .docs-cta-bar to appear before <h2>Install</h2>",
   );
-  assertStringIncludes(ctaMatch[1], 'href="/app"');
+  assertStringIncludes(ctaMatch[1], 'href="/app?from=docs"');
   assertStringIncludes(ctaMatch[1], "Get a free project token");
+  assertStringIncludes(ctaMatch[1], 'href="/calculator"');
   assertStringIncludes(ctaMatch[1], 'href="/#playground"');
   assertStringIncludes(ctaMatch[1], "Try live simulator");
   assertStringIncludes(ctaMatch[1], 'href="/guides"');
   assertStringIncludes(ctaMatch[1], "Integration guides");
+
+  const mathStart = html.indexOf("<h2>How detection works</h2>");
+  const selfHostStart = html.indexOf('<h2 id="self-hosting">');
+  assert(mathStart > 0 && selfHostStart > mathStart);
+  assertStringIncludes(
+    html.slice(mathStart, selfHostStart),
+    'href="/calculator',
+  );
+
+  const footerMatch = html.match(
+    /<div class="footer">([\s\S]*?)<\/div>\s*<\/div>/,
+  );
+  assert(footerMatch, "Expected .footer in web/docs.html");
+  assertStringIncludes(footerMatch[1], 'href="/calculator"');
+
+  assertStringIncludes(html, '"cta_clicked"');
+  assertStringIncludes(html, "navigator.webdriver");
+  assertStringIncludes(
+    html,
+    "HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium",
+  );
 });
 
 Deno.test("web/docs.html wraps every .field-table in an overflow-x: auto container", async () => {
@@ -211,6 +237,7 @@ Deno.test("README.md includes top product links, curl quickstart, getEventCounts
   const intro = readme.slice(0, howItWorksIdx);
   [
     "https://anomalisa.uriv.me/app",
+    "https://anomalisa.uriv.me/calculator",
     "https://anomalisa.uriv.me/#playground",
     "https://anomalisa.uriv.me/guides",
   ].forEach((url) => assertStringIncludes(intro, url));

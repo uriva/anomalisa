@@ -206,6 +206,9 @@ const guideSlugs = [
   "nodejs-express-fastify",
   "cron-background-job-monitoring",
   "slack-discord-pagerduty-webhook-alerts",
+  "silent-conversion-drop-alerts",
+  "lightweight-anomaly-detection-without-prometheus",
+  "welford-poisson-anomaly-detection-typescript",
 ];
 
 const assertSequentialHeadings = (html: string, path: string) => {
@@ -345,15 +348,16 @@ Deno.test("sitemap.xml and llms.txt include /guides and all guide URLs", async (
     "<loc>https://anomalisa.uriv.me/calculator</loc>",
   );
   assertStringIncludes(sitemap, "<loc>https://anomalisa.uriv.me/guides</loc>");
-  assertStringIncludes(sitemap, "<lastmod>2026-12-28</lastmod>");
+  assertStringIncludes(sitemap, "<lastmod>2026-12-30</lastmod>");
   const urlBlocks = Array.from(
     sitemap.matchAll(/<url>([\s\S]*?)<\/url>/g),
     (match) => match[1],
   );
   assertEquals(urlBlocks.length, 4 + guideSlugs.length);
   urlBlocks.forEach((block) =>
-    assertStringIncludes(block, "<lastmod>2026-12-28</lastmod>")
+    assertStringIncludes(block, "<lastmod>2026-12-30</lastmod>")
   );
+  assertStringIncludes(llms, "https://anomalisa.uriv.me/calculator");
   assertStringIncludes(llms, "https://anomalisa.uriv.me/guides");
   guideSlugs.forEach((slug) => {
     const url = `https://anomalisa.uriv.me/guides/${slug}`;

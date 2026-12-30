@@ -1,8 +1,8 @@
-import { defaultPosthogHost, defaultPosthogKey } from "./analytics.ts";
+import { posthogClientScript } from "./analytics.ts";
 import { escapeHtml } from "./page.ts";
 
 export const siteOrigin = "https://anomalisa.uriv.me";
-export const guidesLastmod = "2026-12-28";
+export const guidesLastmod = "2026-12-30";
 
 const ogImageUrl = `${siteOrigin}/og.png`;
 const ogImageAlt = "anomalisa: zero-config statistical anomaly detection";
@@ -24,12 +24,15 @@ type GuideSection = GuideBlock & {
   subsections?: GuideBlock[];
 };
 
+export type CalculatorMode = "counts" | "conversion";
+
 export type Guide = {
   slug: string;
   title: string;
   shortTitle: string;
   description: string;
   category: string;
+  calculatorMode: CalculatorMode;
   datePublished: string;
   intro: string[];
   sections: GuideSection[];
@@ -43,6 +46,7 @@ export const guides: Guide[] = [
     description:
       "Send non-blocking events from Cloudflare Workers to Anomalisa using ctx.waitUntil so edge latency stays low and traffic or error spikes trigger email alerts.",
     category: "Edge runtimes",
+    calculatorMode: "counts",
     datePublished: "2026-12-27",
     intro: [
       "Cloudflare Workers give you fast edge execution, which means you should not block HTTP responses waiting on telemetry calls. Wrapping `sendEvent` inside `ctx.waitUntil` lets the response return immediately while the Worker finishes reporting the event in the background.",
@@ -224,6 +228,7 @@ export const checkRecentAnomalies = async (
     description:
       "Instrument Next.js App Router route handlers, Server Actions, and client error listeners with Anomalisa to catch broken signups and checkouts without dashboards.",
     category: "Full-stack React",
+    calculatorMode: "counts",
     datePublished: "2026-12-27",
     intro: [
       "Silent failures in Next.js apps rarely throw 500s everywhere. A broken webhook secret, a validation bug on a single form field, or a third-party checkout regression often shows up first as fewer `signup_completed` or `checkout_completed` events while traffic stays normal.",
@@ -352,6 +357,7 @@ console.log(anomalies);`,
     description:
       "Add lightweight TypeScript middleware to Hono APIs to track 5xx spikes, auth failures, and business events across Cloudflare Workers, Deno, Bun, and Node.js.",
     category: "API middleware",
+    calculatorMode: "counts",
     datePublished: "2026-12-27",
     intro: [
       "Hono runs across Cloudflare Workers, Deno, Bun, and Node.js with the same Web Standards API. Because `anomalisa` only depends on standard `fetch`, a single middleware module works across every Hono target.",
@@ -505,6 +511,7 @@ app.get("/admin/anomalies", async (c) => {
     description:
       "How Anomalisa combines decaying Welford baselines, Poisson tests, and two-way user-cluster conversion drop detection without static thresholds or sticky-user noise.",
     category: "Detection math",
+    calculatorMode: "conversion",
     datePublished: "2026-12-27",
     intro: [
       "Static threshold rules like 'alert if checkouts drop below 10 per hour' break the moment your product grows or hits a quiet weekend. Naive conversion-rate z-scores have the opposite problem: they page you for normal variance caused by a few sticky power users returning every day.",
@@ -589,7 +596,8 @@ export const getFunnelDrops = async (token: string, authToken: string) => {
     description:
       "Track Stripe checkout starts, payment completions, and webhook failures with sendEvent, catch silent checkout regressions with conversionDrop, and verify signed Anomalisa webhook alerts.",
     category: "Payments & billing",
-    datePublished: guidesLastmod,
+    calculatorMode: "conversion",
+    datePublished: "2026-12-28",
     intro: [
       "Payment bugs rarely announce themselves with a clean spike of HTTP 500s. An expired Stripe webhook secret, a broken price ID after a deploy, or a silently failing 3DS redirect can cut completed payments in half while your site still returns 200 OK.",
       "With `anomalisa`, you emit low-cardinality checkout and payment events via `sendEvent`, let `conversionDrop` learn your `checkout_started` to `payment_succeeded` baseline automatically, and verify signed Anomalisa webhook alerts with `verifyWebhookSignature`.",
@@ -743,7 +751,8 @@ export const handleAnomalisaAlert = async (req: Request) => {
     description:
       "Add non-blocking anomaly detection to Node.js, Bun, Express, and Fastify APIs with sendEvent to catch 5xx spikes, per-user abuse (userSpike), and silent route drops without Prometheus.",
     category: "Backend APIs",
-    datePublished: guidesLastmod,
+    calculatorMode: "counts",
+    datePublished: "2026-12-28",
     intro: [
       "Standing up Prometheus, Alertmanager, Grafana, and custom PromQL rules just to learn when an Express or Fastify API starts throwing 500s or gets hammered by one abusive account is heavy operational overhead for small teams.",
       "With `anomalisa`, a tiny non-blocking helper around `sendEvent` tracks low-cardinality API outcomes across Node.js and Bun. Decaying Welford baselines alert you to 5xx spikes, single-user abuse (`userSpike`), and silent traffic drops (`percentageDrop`) with zero metric servers to maintain.",
@@ -926,7 +935,8 @@ console.log({
     description:
       "Catch stalled background queues, silent cron drops with percentageDrop 2h/6h/24h rolling windows, and retry storms using a single curl command or sendEvent call.",
     category: "Jobs & queues",
-    datePublished: guidesLastmod,
+    calculatorMode: "counts",
+    datePublished: "2026-12-28",
     intro: [
       "Background workers and cron schedules fail silently more often than web servers. A dead queue consumer, an expired DB credential, or a stuck lock leaves zero HTTP errors while emails, invoice syncs, or data pipelines quietly stop running.",
       "Sending a single completion event at the end of every job run turns Anomalisa into a zero-config dead-man's switch and retry-storm detector. You do not need to hardcode expected job cadence or maintain separate heartbeat monitors.",
@@ -1031,7 +1041,8 @@ console.log(recentBuckets);`,
     description:
       "Verify X-Anomalisa-Signature webhooks with verifyWebhookSignature, route anomaly alerts to Slack, Discord, or PagerDuty, and enable automated AI GitHub issue investigation.",
     category: "Alert routing",
-    datePublished: guidesLastmod,
+    calculatorMode: "counts",
+    datePublished: "2026-12-28",
     intro: [
       "Every Anomalisa project sends anomaly alerts by email out of the box, and you can also configure a project webhook URL in `/app` to push every anomaly as JSON to your own endpoint or automation relay.",
       "On Pro, Anomalisa signs every webhook request with `X-Anomalisa-Signature`, retries failed deliveries automatically, and can open GitHub investigation issues directly when an anomaly looks like a real production bug or outage.",
@@ -1167,6 +1178,320 @@ const token = process.env.ANOMALISA_TOKEN ?? "";
 const authToken = process.env.ANOMALISA_AUTH_TOKEN ?? "";
 const { anomalies } = await getAnomalies({ token, authToken });
 console.log(\`Found \${anomalies.length} stored anomalies\`);`,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "silent-conversion-drop-alerts",
+    title:
+      "Why error trackers miss silent signup and checkout drops (and how to alert on missing events)",
+    shortTitle: "Silent signup & checkout drops",
+    description:
+      "Learn why exception trackers stay green when signups or checkouts fall to zero, and how hourly Welford + Poisson baselines and conversionDrop catch silent regressions in TypeScript.",
+    category: "Silent failures",
+    calculatorMode: "conversion",
+    datePublished: guidesLastmod,
+    intro: [
+      "Your error tracker only wakes you up when code throws an unhandled exception or returns HTTP 500. Yet some of the most expensive production regressions produce zero exceptions: a broken OAuth redirect, an overly strict form validator, an expired third-party API key handled gracefully as 4xx, or a Stripe price mismatch.",
+      "Everything in your monitoring dashboard looks green while `signup_completed` and `checkout_completed` quietly fall to zero. Catching silent failures requires alerting on missing positive events, not just loud crashes.",
+    ],
+    sections: [
+      {
+        heading: "1. Why exception trackers stay green during broken funnels",
+        paragraphs: [
+          "Traditional APM and error monitoring instruments failures you did not catch. Modern apps handle most third-party and validation failures gracefully so users see a friendly message instead of a stack trace.",
+        ],
+        bullets: [
+          "Frontend form bugs or disabled submit buttons prevent requests from ever reaching your backend, leaving server logs completely quiet.",
+          "Broken webhook secrets or misconfigured redirect URLs return clean 400 or 302 responses rather than 500s.",
+          "A marketing surge can hide a partial checkout failure: total checkouts stay flat while the percentage of visitors who finish checkout drops in half.",
+        ],
+      },
+      {
+        heading:
+          "2. How hourly baselines and Poisson checks catch missing events",
+        paragraphs: [
+          "Instead of waiting for stack traces, report positive business completions like `signup_completed` and `checkout_completed`. Anomalisa aggregates events into hourly UTC buckets and detects missing volume across two complementary layers.",
+        ],
+        bullets: [
+          "Hourly count drops (`totalCount` and `percentageDrop`): when variance is near-Poisson, Anomalisa runs a two-sided Poisson tail test (`p < 1e-3`), switching to `3 sigma` when overdispersed. Empty-bucket cron checks also run rolling `2h`, `6h`, and `24h` `percentageDrop` comparisons against the prior 3 to 6 days (`z >= 2.5`).",
+          "Cross-event funnel drops (`conversionDrop`): when you pass a non-PII `userId` on both `signup_started` and `signup_completed`, Anomalisa automatically learns the baseline conversion rate over 14 days and alerts when a rolling 2 to 4 day window drops by at least `8` percentage points and `10%` relative (`z <= -3.0`), adjusting for day-to-day overdispersion and repeat-user clustering.",
+          "Name positive funnel events without words like `error`, `fail`, or `exception`, because Anomalisa intentionally skips `percentageDrop` and `conversionDrop` on error-named events.",
+        ],
+      },
+      {
+        heading: "3. Instrument signup and checkout steps in TypeScript",
+        paragraphs: [
+          "Wrap your key transitions with `sendEvent` using a consistent, opaque `userId` (never raw email addresses or PII). You can also inspect detected drops programmatically with `getAnomalies` using your project owner session `authToken` (`Authorization: Bearer <authToken>`).",
+        ],
+        codes: [
+          {
+            label: "src/funnelEvents.ts",
+            content: `import { getAnomalies, sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+const trackFunnel = (eventName: string, userId: string) =>
+  token
+    ? sendEvent({ token, eventName, userId }).catch(() => {})
+    : Promise.resolve();
+
+export const onSignupStarted = (userId: string) =>
+  trackFunnel("signup_started", userId);
+
+export const onSignupCompleted = (userId: string) =>
+  trackFunnel("signup_completed", userId);
+
+export const onCheckoutStarted = (userId: string) =>
+  trackFunnel("checkout_started", userId);
+
+export const onCheckoutCompleted = (userId: string) =>
+  trackFunnel("checkout_completed", userId);
+
+export const fetchSilentDrops = async (authToken: string) => {
+  const { anomalies } = await getAnomalies({ token, authToken });
+  return anomalies.filter(
+    (item) =>
+      item.metric === "conversionDrop" || item.metric === "percentageDrop",
+  );
+};`,
+          },
+        ],
+      },
+      {
+        heading: "4. Sanity-check your own funnel math before shipping",
+        paragraphs: [
+          "Before wiring alerts, paste two weeks of daily `exposures,conversions` rows into the [conversion-drop calculator](/calculator?mode=conversion) to see how two-way dispersion compares against a naive binomial z-test on your actual traffic.",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "lightweight-anomaly-detection-without-prometheus",
+    title:
+      "Lightweight event anomaly alerts without Prometheus, Grafana, or static thresholds",
+    shortTitle: "Anomaly alerts without Prometheus",
+    description:
+      "Alert on traffic drops, error spikes, and per-user abuse without operating Prometheus, Alertmanager, Grafana, or brittle static thresholds using Welford + Poisson baselines in TypeScript.",
+    category: "Zero-config alerting",
+    calculatorMode: "counts",
+    datePublished: guidesLastmod,
+    intro: [
+      "Prometheus, Alertmanager, and Grafana are great when you have a dedicated infrastructure team monitoring cluster CPU, memory, and p99 latency histograms. For solo founders and small product teams who just want an email when signups stop or 5xx errors spike, maintaining a time-series stack and hand-tuned PromQL rules is heavy overhead.",
+      "Static thresholds are even worse: `rate(signups[1h]) < 10` wakes you up every Sunday at 3am, and once your app grows 5x, the same threshold stops firing when half your checkout flow breaks.",
+    ],
+    sections: [
+      {
+        heading: "1. Why static thresholds fail on real product traffic",
+        paragraphs: [
+          "Product event streams are non-stationary. Traffic rises after launches, dips overnight, and shifts on weekends. Every hand-picked threshold eventually drifts into alert fatigue or silent blind spots.",
+        ],
+        bullets: [
+          "Fixed upper bounds page constantly after normal growth, training teams to mute alert channels.",
+          "Fixed lower bounds miss 60% drops during peak hours because the threshold was lowered to stay quiet overnight.",
+          "Maintaining separate scrape targets, retention disks, dashboards, and PromQL expressions steals hours from shipping product.",
+        ],
+      },
+      {
+        heading: "2. How Welford + Poisson adapts automatically",
+        paragraphs: [
+          "Anomalisa replaces metric servers and static alert rules with a single HTTP endpoint and decaying online statistics (`statsDecay = 0.98`, `minDataPoints = 3`, `minColdStartCount = 5`).",
+        ],
+        bullets: [
+          "Hourly seasonality (`byHour:<HH>`): tracks separate baselines for each hour of the UTC day so predictable daytime peaks do not trigger false `totalCount` or `percentageSpike` alerts.",
+          "Adaptive dispersion: uses an exact two-sided Poisson tail test (`p < 1e-3`) for steady count streams and switches automatically to `3 sigma` Welford bounds when traffic is naturally bursty (`stdDev > max(1, sqrt(mean))`).",
+          "Built-in abuse and funnel coverage: tracks `userSpike` (`> 3.5 sigma` per-user max), rolling `2h`/`6h`/`24h` `percentageDrop`, and daily `conversionDrop` without writing a single query.",
+          "48-hour directional cooldown: suppresses duplicate emails for the same ongoing incident unless severity escalates by more than 2x.",
+        ],
+      },
+      {
+        heading: "3. Drop-in TypeScript setup in under five minutes",
+        paragraphs: [
+          "Install the zero-dependency `anomalisa` package, send low-cardinality events with `sendEvent`, or coalesce busy endpoints with `createEventBatcher` and `sendEvents`. Query stored anomalies or hourly counts anytime with `getAnomalies` and `getEventCounts` using your project owner session `authToken`.",
+        ],
+        codes: [
+          {
+            label: "src/monitoring.ts",
+            content: `import {
+  createEventBatcher,
+  getAnomalies,
+  getEventCounts,
+  sendEvent,
+} from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const batcher = createEventBatcher({
+  token,
+  flushIntervalMs: 10_000,
+  maxBatchSize: 100,
+  maxPendingEvents: 500,
+});
+
+export const trackRequest = (userId?: string) => {
+  if (!token) return;
+  batcher.record("api_request", userId);
+};
+
+export const trackCriticalError = (userId?: string) =>
+  token
+    ? sendEvent({
+      token,
+      eventName: "api_5xx",
+      ...(userId ? { userId } : {}),
+    }).catch(() => {})
+    : Promise.resolve();
+
+export const loadStatusSnapshot = async (authToken: string) => {
+  const [{ anomalies }, { events }] = await Promise.all([
+    getAnomalies({ token, authToken }),
+    getEventCounts({ token, authToken }),
+  ]);
+  return { anomalyCount: anomalies.length, trackedEvents: Object.keys(events) };
+};`,
+          },
+        ],
+      },
+      {
+        heading: "4. When to keep Prometheus vs. use lightweight event alerts",
+        paragraphs: [
+          "Keep Prometheus or OpenTelemetry when you need high-resolution host telemetry, container CPU/memory graphs, or distributed traces. Pair or replace custom business-metric PromQL alerts with Anomalisa when you want zero-config email and webhook notifications on event counts and funnels. You can test your own hourly counts immediately in the [anomaly calculator](/calculator?mode=counts).",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "welford-poisson-anomaly-detection-typescript",
+    title:
+      "Welford's algorithm and Poisson tail checks for hourly event streams in TypeScript",
+    shortTitle: "Welford & Poisson in TypeScript",
+    description:
+      "Walkthrough of decaying Welford online mean and variance, log-space Poisson tail p-values, overdispersion fallback, and low-volume guards for hourly event streams in TypeScript.",
+    category: "Detection math",
+    calculatorMode: "counts",
+    datePublished: guidesLastmod,
+    intro: [
+      "Detecting anomalies in hourly event counts sounds simple until you hit real production edge cases: storing long rolling histories gets expensive, normal z-scores misfire on low discrete counts, and pure Poisson models over-alert when traffic is bursty.",
+      "This guide walks through the exact online math Anomalisa runs on hourly UTC buckets (`YYYY-MM-DDTHH`): exponentially decayed Welford statistics, a variance-ratio switch between exact Poisson tail checks and `3 sigma`, and practical low-volume guards. For the original architectural deep dive and edge-storage backstory, read [Anomaly Detection with Welford's Algorithm and KV](https://uriv.me/blog/anomaly-detection-with-welford-and-kv).",
+    ],
+    sections: [
+      {
+        heading: "1. Decaying Welford online mean and variance in O(1) memory",
+        paragraphs: [
+          "Welford's online algorithm updates a running mean and sum of squared deviations (`m2`) in a single pass with three numbers (`mean`, `m2`, `n`) and avoids catastrophic floating-point cancellation. Applying an exponential decay (`statsDecay = 0.98`) lets the baseline adapt smoothly as traffic grows while keeping memory constant per event.",
+        ],
+        bullets: [
+          "Effective sample size decays each hour: `n_next = n * decay + 1` (converging around `1 / (1 - 0.98) = 50` effective hours).",
+          "Mean update: `delta = x - mean`, `mean_next = mean + delta / n_next`.",
+          "Variance accumulator update: `delta2 = x - mean_next`, `m2_next = m2 * decay + delta * delta2`, with sample standard deviation `stdDev = sqrt(m2 / (n - 1))` for `n >= 2`.",
+        ],
+      },
+      {
+        heading: "2. Choosing between Poisson tail p-values and 3 sigma",
+        paragraphs: [
+          "A Gaussian `3 sigma` check breaks down on low-count events because counts are discrete, non-negative, and right-skewed. Conversely, a pure Poisson model assumes `variance = mean` (`stdDev = sqrt(mean)`), which causes false alarms on bursty human traffic where variance exceeds the mean.",
+        ],
+        bullets: [
+          "Overdispersion gate: compute `overdispersed = stdDev > max(1, sqrt(mean))`.",
+          "When near-Poisson (`!overdispersed`): evaluate the exact two-sided Poisson tail probability in log space using Lanczos `lnGamma` and `logSumExp` so large counts never overflow `k!`, and flag when `p < 1e-3`.",
+          "When overdispersed (`overdispersed`): fall back to `|count - mean| / stdDev > 3` (`zScoreThreshold = 3`) so naturally bursty events widen their own envelope.",
+        ],
+      },
+      {
+        heading: "3. Low-volume and cold-start guards",
+        paragraphs: [
+          "Without explicit low-volume guards, an event that normally fires `0.1` times per hour would page on a single occurrence. Anomalisa applies narrow statistical guardrails before raising a `totalCount` alert:",
+        ],
+        bullets: [
+          "Warm-up (`minDataPoints = 3`): wait for 3 hourly observations before normal detection, except for cold-start bursts where prior mean is `0` and `count >= 5` (`minColdStartCount = 5`).",
+          "Single-event suppression: never alert when `0 < count < 2`.",
+          "Rare-event floor: when `0 < mean < 1`, require `count >= 5` before flagging.",
+          "Minimum Poisson magnitude: when `mean >= 1`, require `|count - mean| >= 10` for Poisson alerts so small integer fluctuations do not page.",
+        ],
+      },
+      {
+        heading: "4. TypeScript implementation walkthrough",
+        paragraphs: [
+          "Here is a compact, pure TypeScript implementation of the decaying Welford update, log-space Poisson PMF, and overdispersion switch. You can experiment with these exact equations interactively in the [event-count anomaly calculator](/calculator?mode=counts).",
+        ],
+        codes: [
+          {
+            label: "src/welfordPoisson.ts",
+            content: `export type WelfordState = {
+  mean: number;
+  m2: number;
+  n: number;
+};
+
+export const updateWelford = (
+  state: WelfordState,
+  value: number,
+  decay: number,
+): WelfordState => {
+  const n = state.n * decay + 1;
+  const delta = value - state.mean;
+  const mean = state.mean + delta / n;
+  const delta2 = value - mean;
+  const m2 = state.m2 * decay + delta * delta2;
+  return { mean, m2, n };
+};
+
+export const welfordStdDev = ({ m2, n }: WelfordState): number =>
+  n < 2 ? 0 : Math.sqrt(Math.max(0, m2 / (n - 1)));
+
+export const isOverdispersed = (state: WelfordState): boolean =>
+  welfordStdDev(state) > Math.max(1, Math.sqrt(Math.max(0, state.mean)));
+
+const lanczos = [
+  676.5203681218851,
+  -1259.1392167224028,
+  771.32342877765313,
+  -176.61502916214059,
+  12.507343278686905,
+  -0.13857109526572012,
+  9.9843695780195716e-6,
+  1.5056327351493116e-7,
+];
+
+const lnGamma = (x: number): number => {
+  const z = x - 1;
+  const sum = lanczos.reduce(
+    (acc, coeff, idx) => acc + coeff / (z + idx + 1),
+    0.99999999999980993,
+  );
+  const t = z + 7.5;
+  return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t +
+    Math.log(sum);
+};
+
+export const lnPoissonPmf = (k: number, lambda: number): number =>
+  lambda <= 0
+    ? k === 0 ? 0 : -Infinity
+    : k * Math.log(lambda) - lambda - lnGamma(k + 1);`,
+          },
+        ],
+        subsections: [
+          {
+            heading: "Running this in production without building the pipeline",
+            paragraphs: [
+              "If you would rather not operate hourly bucket storage, empty-bucket drop crons, hour-of-day seasonality, and 48-hour alert cooldowns yourself, send events directly with `anomalisa` and inspect buckets anytime with `getEventCounts` (passing your owner session `authToken`).",
+            ],
+            codes: [
+              {
+                label: "src/streamCheck.ts",
+                content: `import { getEventCounts, sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const emitAndInspect = async (authToken: string) => {
+  await sendEvent({ token, eventName: "job_completed" });
+  const { events } = await getEventCounts({ token, authToken });
+  return events.job_completed ?? [];
+};`,
+              },
+            ],
           },
         ],
       },
@@ -1411,8 +1736,15 @@ const guideStyles = `
     }
 `;
 
+const renderRichLink = (_match: string, label: string, href: string) =>
+  href.startsWith("https://")
+    ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
+    : `<a href="${href}">${label}</a>`;
+
 const renderRichText = (text: string) =>
-  escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  escapeHtml(text)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\]]+)\]\(((?:https:\/\/|\/)[^\s)]+)\)/g, renderRichLink);
 
 const renderCode = (code: CodeBlock) =>
   `<div class="code-wrap">${
@@ -1510,69 +1842,6 @@ const orgEntity: OrganizationJsonLd = {
   url: siteOrigin,
 };
 
-const posthogScript = `<script>
-    !function (t, e) {
-      var o, n, p, r;
-      e.__SV || (window.posthog = e,
-        e._i = [],
-        e.init = function (i, s, a) {
-          function g(t, e) {
-            var o = e.split(".");
-            2 == o.length && (t = t[o[0]], e = o[1]),
-              t[e] = function () {
-                t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
-              };
-          }
-          (p = t.createElement("script")).type = "text/javascript",
-            p.crossOrigin = "anonymous",
-            p.async = !0,
-            p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
-              "/static/array.js",
-            (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
-          var u = e;
-          for (
-            void 0 !== a ? u = e[a] = [] : a = "posthog",
-              u.people = u.people || [],
-              u.toString = function (t) {
-                var e = "posthog";
-                return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
-              },
-              u.people.toString = function () {
-                return u.toString(1) + ".people (stub)";
-              },
-              o =
-                "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
-                  .split(" "),
-              n = 0;
-            n < o.length;
-            n++
-          ) g(u, o[n]);
-          e._i.push([i, s, a]);
-        },
-        e.__SV = 1);
-    }(document, window.posthog || []);
-    posthog.init("${defaultPosthogKey}", {
-      api_host: "${defaultPosthogHost}",
-      person_profiles: "identified_only",
-      capture_pageview: true,
-      capture_exceptions: true,
-      before_send: function (event) {
-        if (event && event.event === "$exception") {
-          var msg = (event.properties && event.properties.$exception_message) || "";
-          if (
-            msg.includes("ResizeObserver") || msg.includes("Script error.") ||
-            msg.includes("chrome-extension://") ||
-            msg.includes("moz-extension://") ||
-            msg.includes("Object Not Found Matching Id")
-          ) {
-            return null;
-          }
-        }
-        return event;
-      },
-    });
-    </script>`;
-
 const guideCtaScript = `<script>
     document.querySelectorAll(".cta-box a").forEach((link) => {
       link.addEventListener("click", () => {
@@ -1614,13 +1883,27 @@ const guideCtaScript = `<script>
     });
     </script>`;
 
-const renderCtaBox = (heading: string, description: string) =>
+const renderCtaBox = ({
+  heading,
+  description,
+  appHref,
+  calculatorHref,
+}: {
+  heading: string;
+  description: string;
+  appHref: string;
+  calculatorHref: string;
+}) =>
   `      <section class="cta-box">
         <h2>${escapeHtml(heading)}</h2>
         <p>${renderRichText(description)}</p>
         <div class="cta-actions">
-          <a class="btn btn-primary" href="/app" data-guide-cta="app">Open dashboard</a>
-          <a class="btn btn-secondary" href="/calculator" data-guide-cta="calculator">Try anomaly calculator</a>
+          <a class="btn btn-primary" href="${
+    escapeHtml(appHref)
+  }" data-guide-cta="app">Open dashboard</a>
+          <a class="btn btn-secondary" href="${
+    escapeHtml(calculatorHref)
+  }" data-guide-cta="calculator">Try anomaly calculator</a>
           <a class="btn btn-secondary" href="/docs" data-guide-cta="docs">Read API docs</a>
         </div>
       </section>`;
@@ -1672,7 +1955,7 @@ const renderShell = ({
   <meta name="twitter:image" content="${ogImageUrl}" />
   <meta name="twitter:image:alt" content="${ogImageAlt}" />
   ${renderJsonLdBlocks(jsonLd)}
-  ${posthogScript}
+  ${posthogClientScript}
   <style>${guideStyles}</style>
 </head>
 <body>
@@ -1756,10 +2039,13 @@ export const renderGuideIndex = () => {
 ${cards}
       </div>
 ${
-      renderCtaBox(
-        "Ready to monitor your first event stream?",
-        "Create a free project for a token, send events with `sendEvent`, and get emailed when baselines break.",
-      )
+      renderCtaBox({
+        heading: "Ready to monitor your first event stream?",
+        description:
+          "Create a free project for a token, send events with `sendEvent`, and get emailed when baselines break.",
+        appHref: "/app?from=guides",
+        calculatorHref: "/calculator",
+      })
     }`,
   });
 };
@@ -1824,10 +2110,13 @@ export const renderGuidePage = (slug: string): string | null => {
       ${guide.intro.map((p) => `<p>${renderRichText(p)}</p>`).join("\n")}
       ${guide.sections.map(renderSection).join("\n")}
 ${
-      renderCtaBox(
-        "Start catching anomalies in minutes",
-        "Get a project token from the dashboard, install `anomalisa`, and let decaying baselines handle the thresholds.",
-      )
+      renderCtaBox({
+        heading: "Start catching anomalies in minutes",
+        description:
+          "Get a project token from the dashboard, install `anomalisa`, and let decaying baselines handle the thresholds.",
+        appHref: `/app?from=guide&slug=${guide.slug}`,
+        calculatorHref: `/calculator?mode=${guide.calculatorMode}`,
+      })
     }
       <section class="related">
         <h2>Related guides</h2>

@@ -19,6 +19,7 @@ import {
   getInstantClientConfig,
   lookupProjectById,
   lookupProjectByToken,
+  type ProjectWithOwner,
   renderAppHtml,
   withOwnedProject,
 } from "./db.ts";
@@ -85,6 +86,62 @@ const logError = (label: string) => (err: unknown) =>
   console.error(`Failed to ${label}:`, err);
 
 const maxAlertAgeMs = 24 * 60 * 60 * 1000;
+const quickstartTestEventName = "quickstart_test";
+
+const isSyntheticQuickstartEvent = ({ eventName }: EventIncrement) =>
+  eventName === quickstartTestEventName;
+
+const notifyFirstProjectEvent = async (
+  project: ProjectWithOwner,
+  events: EventIncrement[],
+) => {
+  const firstReal = events.find((e) => !isSyntheticQuickstartEvent(e));
+  if (firstReal) {
+    const isFirstEvent = await recordAdminNotificationOnce(
+      `first_event:${project.id}`,
+    ).catch(() => false);
+    if (!isFirstEvent) return;
+    await Promise.all([
+      sendAdminNotification({
+        subject:
+          `[Anomalisa] First event received: ${project.name} (${project.owner.email})`,
+        html: `<p>Project <strong>${escapeHtml(project.name)}</strong> (${
+          escapeHtml(project.owner.email)
+        }) received its very first event: <code>${
+          escapeHtml(firstReal.eventName)
+        }</code>.</p><p>Token: <code>${
+          escapeHtml(project.token)
+        }</code><br>User ID: <code>${
+          escapeHtml(firstReal.userId ?? "none")
+        }</code></p>`,
+        text:
+          `Project '${project.name}' (${project.owner.email}) received its very first event: '${firstReal.eventName}'. Token: ${project.token}, User ID: ${
+            firstReal.userId ?? "none"
+          }`,
+      }).catch(logError("send first event admin notification")),
+      captureServerEvent(project.owner.email, "first_event_received", {
+        projectId: project.id,
+        projectName: project.name,
+        eventName: firstReal.eventName,
+        userId: firstReal.userId,
+      }),
+    ]);
+    return;
+  }
+
+  const firstTest = events.find(isSyntheticQuickstartEvent);
+  if (!firstTest) return;
+  const isFirstTestEvent = await recordAdminNotificationOnce(
+    `first_test_event:${project.id}`,
+  ).catch(() => false);
+  if (!isFirstTestEvent) return;
+  await captureServerEvent(project.owner.email, "first_test_event_received", {
+    projectId: project.id,
+    projectName: project.name,
+    eventName: firstTest.eventName,
+    userId: firstTest.userId,
+  });
+};
 
 const notifyAnomalies = async (
   projectId: string,
@@ -150,38 +207,7 @@ const ingestProjectEvents = async (
   }
   const anomalies = await recordEvents(project.id, events);
   await notifyAnomalies(project.id, anomalies);
-
-  const first = events[0];
-  const isFirstEvent = await recordAdminNotificationOnce(
-    `first_event:${project.id}`,
-  ).catch(() => false);
-  if (isFirstEvent && first) {
-    await Promise.all([
-      sendAdminNotification({
-        subject:
-          `[Anomalisa] First event received: ${project.name} (${project.owner.email})`,
-        html: `<p>Project <strong>${escapeHtml(project.name)}</strong> (${
-          escapeHtml(project.owner.email)
-        }) received its very first event: <code>${
-          escapeHtml(first.eventName)
-        }</code>.</p><p>Token: <code>${
-          escapeHtml(project.token)
-        }</code><br>User ID: <code>${
-          escapeHtml(first.userId ?? "none")
-        }</code></p>`,
-        text:
-          `Project '${project.name}' (${project.owner.email}) received its very first event: '${first.eventName}'. Token: ${project.token}, User ID: ${
-            first.userId ?? "none"
-          }`,
-      }).catch(logError("send first event admin notification")),
-      captureServerEvent(project.owner.email, "first_event_received", {
-        projectId: project.id,
-        projectName: project.name,
-        eventName: first.eventName,
-        userId: first.userId,
-      }),
-    ]);
-  }
+  await notifyFirstProjectEvent(project, events);
 
   const isNewUser = await recordAdminNotificationOnce(
     `signup:${project.owner.email.toLowerCase()}`,

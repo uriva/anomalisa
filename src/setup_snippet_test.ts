@@ -5,12 +5,7 @@ import {
   injectCaptureServerEvent,
 } from "./analytics.ts";
 import { injectProjectLookup, injectVerifyUserToken } from "./db.ts";
-import {
-  injectEmailFetch,
-  sendSetupSnippetEmail,
-  setupSnippetEmailHtml,
-  setupSnippetEmailText,
-} from "./email.ts";
+import { injectEmailFetch } from "./email.ts";
 import { httpHandler } from "./server.ts";
 import {
   buildSetupSnippetEmailHtml,
@@ -105,8 +100,12 @@ const makePostRequest = (body: string, bearer?: string) =>
     body,
   });
 
-Deno.test("setupSnippetEmailText and Html include project name, token, npm install, sendEvent, curl, and /app + /docs links", () => {
-  const text = setupSnippetEmailText("Launchpad", "tok-snippet-abc-123");
+Deno.test("buildSetupSnippetEmailText and Html include project name, token, npm install, sendEvent, curl, and /app + /docs links for ts stack", () => {
+  const text = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-snippet-abc-123",
+    "ts",
+  );
   assertStringIncludes(text, "Launchpad");
   assertStringIncludes(text, "tok-snippet-abc-123");
   assertStringIncludes(text, "npm install anomalisa");
@@ -115,7 +114,11 @@ Deno.test("setupSnippetEmailText and Html include project name, token, npm insta
   assertStringIncludes(text, "https://anomalisa.uriv.me/app");
   assertStringIncludes(text, "https://anomalisa.uriv.me/docs");
 
-  const html = setupSnippetEmailHtml("<Launchpad>", "tok-snippet-abc-123");
+  const html = buildSetupSnippetEmailHtml(
+    "<Launchpad>",
+    "tok-snippet-abc-123",
+    "ts",
+  );
   assertStringIncludes(html, "&lt;Launchpad&gt;");
   assertStringIncludes(html, "tok-snippet-abc-123");
   assertStringIncludes(html, "npm install anomalisa");
@@ -123,22 +126,6 @@ Deno.test("setupSnippetEmailText and Html include project name, token, npm insta
   assertStringIncludes(html, "curl -X POST https://anomalisa.uriv.me/");
   assertStringIncludes(html, "https://anomalisa.uriv.me/app");
   assertStringIncludes(html, "https://anomalisa.uriv.me/docs");
-});
-
-Deno.test("sendSetupSnippetEmail delivers formatted setup snippet to recipient", async () => {
-  const captured: CapturedEmail[] = [];
-  await injectEmailFetch(makeEmailRecorder(captured))(() =>
-    sendSetupSnippetEmail(
-      "dev@example.test",
-      "Launchpad",
-      "tok-snippet-abc-123",
-    )
-  )();
-  assertEquals(captured.length, 1);
-  assertEquals(captured[0].to, ["dev@example.test"]);
-  assertStringIncludes(captured[0].subject, "Launchpad");
-  assertStringIncludes(captured[0].text, "tok-snippet-abc-123");
-  assertStringIncludes(captured[0].html, "tok-snippet-abc-123");
 });
 
 Deno.test("POST /api/send-setup-snippet returns 401 for unauthenticated requests and 403 for non-owned projects", async () => {

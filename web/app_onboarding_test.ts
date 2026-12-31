@@ -92,7 +92,7 @@ Deno.test("web/app.html hides quickstart once events exist and escapes project f
   assertStringIncludes(html, "escapeHtml(project.token)");
   assertStringIncludes(html, "escapeHtml(p.name)");
   assertStringIncludes(html, "quickstartManualOverride === null");
-  assertStringIncludes(html, "? names.length === 0");
+  assertStringIncludes(html, "? !hasRealEventNames(names)");
   assertStringIncludes(
     html,
     'quickstartEl.style.display = visible ? "" : "none"',
@@ -200,7 +200,7 @@ Deno.test("web/app.html collapses advanced settings sections inside details when
   assertStringIncludes(detailBlock, 'data-settings-section="github"');
   assertStringIncludes(detailBlock, "<details");
   assertStringIncludes(detailBlock, "<summary");
-  assertStringIncludes(detailBlock, 'hasCachedEvents ? " open" : ""');
+  assertStringIncludes(detailBlock, 'hasCachedRealEvents ? " open" : ""');
 });
 
 Deno.test("web/app.html includes TypeScript, Next.js, Cloudflare / Hono, Batching, and cURL quickstart tabs", async () => {

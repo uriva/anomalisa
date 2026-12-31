@@ -4,6 +4,7 @@ import {
   assertFalse,
   assertStringIncludes,
 } from "@std/assert";
+import { apiDefinition } from "../src/api.ts";
 
 const readAppHtml = () =>
   Deno.readTextFile(new URL("./app.html", import.meta.url));
@@ -312,4 +313,245 @@ Deno.test("web/app.html mobile media query (<= 680px) enforces >= 44px tap targe
   const mediaBlock = styleBlock.slice(idx);
   assertStringIncludes(mediaBlock, "min-height: 44px");
   assertStringIncludes(mediaBlock, "overflow-x: auto");
+});
+
+Deno.test("web/app.html places #charts-section above collapsible settings and keeps quickstart open with settings collapsed after quickstart_test", async () => {
+  const html = await readAppHtml();
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadAnomalies =",
+  );
+  assert(detailBlock.length > 0, "Expected renderProjectDetail block");
+
+  const chartsIdx = detailBlock.indexOf('id="charts-section"');
+  const webhookIdx = detailBlock.indexOf('data-settings-section="webhook"');
+  const emailsIdx = detailBlock.indexOf('data-settings-section="emails"');
+  const githubIdx = detailBlock.indexOf('data-settings-section="github"');
+  assert(chartsIdx !== -1, "Expected #charts-section");
+  assert(
+    chartsIdx < webhookIdx && chartsIdx < emailsIdx && chartsIdx < githubIdx,
+    "Expected #charts-section above Webhook, Team alert emails, and GitHub settings panels",
+  );
+
+  const compactDetail = detailBlock.replaceAll(/\s+/g, " ");
+  assertStringIncludes(detailBlock, "hasRealEventNames");
+  assertStringIncludes(detailBlock, "hasCachedRealEvents");
+  assertStringIncludes(detailBlock, 'hasCachedRealEvents ? " open" : ""');
+  assertStringIncludes(detailBlock, "? !hasRealEventNames(names)");
+  assertStringIncludes(detailBlock, "Test event received");
+  assertStringIncludes(
+    compactDetail,
+    "insertBefore( chartsSectionEl, quickstartEl, )",
+  );
+});
+
+Deno.test("web/app.html maps /guides/* and /calculator entrySource to initial quickstart tab and conversion funnel snippets", async () => {
+  const html = await readAppHtml();
+  const helperSource = extractSection(
+    html,
+    "const resolveQuickstartContext =",
+    "const isIgnoredClientError =",
+  );
+  assert(
+    helperSource.length > 0,
+    "Expected resolveQuickstartContext + buildQuickstartSnippets helpers",
+  );
+
+  const evalHelpers = new Function(
+    "apiUrl",
+    "token",
+    "source",
+    `const quickstartEndpointUrl = () => apiUrl && apiUrl.startsWith("http") ? apiUrl + "/" : "https://anomalisa.uriv.me/";\n${helperSource}\nreturn { ctx: resolveQuickstartContext(source), snippets: buildQuickstartSnippets(token, source) };`,
+  );
+
+  const token = "tok-synthetic-ctx-1";
+  const nextjsRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "guide",
+    slug: "nextjs",
+  });
+  assertEquals(nextjsRes.ctx, { tab: "nextjs", mode: "counts" });
+
+  const nextjsApiRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "guide",
+    slug: "nextjs-api",
+  });
+  assertEquals(nextjsApiRes.ctx, { tab: "nextjs", mode: "counts" });
+
+  const cfRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "guide",
+    slug: "cloudflare-workers",
+  });
+  assertEquals(cfRes.ctx, { tab: "edge", mode: "counts" });
+
+  const honoRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "guide",
+    slug: "hono",
+  });
+  assertEquals(honoRes.ctx, { tab: "edge", mode: "counts" });
+
+  const batchingRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "guide",
+    slug: "batching",
+  });
+  assertEquals(batchingRes.ctx, { tab: "batching", mode: "counts" });
+
+  const curlRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "docs",
+    slug: "curl",
+  });
+  assertEquals(curlRes.ctx, { tab: "curl", mode: "counts" });
+
+  const calcConversionRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "calculator",
+    mode: "conversion",
+  });
+  assertEquals(calcConversionRes.ctx, { tab: "ts", mode: "conversion" });
+  assertStringIncludes(calcConversionRes.snippets.ts, "checkout_started");
+  assertStringIncludes(calcConversionRes.snippets.ts, "checkout_completed");
+  assertStringIncludes(calcConversionRes.snippets.batching, "checkout_started");
+  assertStringIncludes(
+    calcConversionRes.snippets.batching,
+    "checkout_completed",
+  );
+  assertStringIncludes(calcConversionRes.snippets.curl, "checkout_started");
+  assertStringIncludes(calcConversionRes.snippets.curl, "checkout_completed");
+  const curlPayloadMatch = calcConversionRes.snippets.curl.match(/-d '(.+)'$/);
+  assert(curlPayloadMatch, "Expected JSON body in conversion cURL snippet");
+  const curlBody = JSON.parse(curlPayloadMatch[1]);
+  assertEquals(curlBody.endpoint, "sendEvents");
+  assertEquals(
+    apiDefinition.sendEvents.input.safeParse(curlBody.payload).success,
+    true,
+  );
+
+  const guideConversionRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "guide",
+    slug: "conversion-drop-alerts",
+  });
+  assertEquals(guideConversionRes.ctx, { tab: "ts", mode: "conversion" });
+
+  const stripeDropRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "guide",
+    slug: "stripe-webhook-payment-drop-alerts",
+  });
+  assertEquals(stripeDropRes.ctx, { tab: "ts", mode: "conversion" });
+
+  const defaultRes = evalHelpers("https://anomalisa.uriv.me", token, {});
+  assertEquals(defaultRes.ctx, { tab: "ts", mode: "counts" });
+  assertStringIncludes(defaultRes.snippets.ts, 'eventName: "signup"');
+
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadCharts =",
+  );
+  const compactDetail = detailBlock.replaceAll(/\s+/g, " ");
+  assertStringIncludes(compactDetail, "resolveQuickstartContext(entrySource)");
+  assertStringIncludes(
+    compactDetail,
+    "buildQuickstartSnippets( project.token, entrySource, )",
+  );
+});
+
+Deno.test("web/app.html auto-opens a returning user's single empty project while preserving back navigation", async () => {
+  const html = await readAppHtml();
+  const helperSource = extractSection(
+    html,
+    "const isSyntheticTestEvent =",
+    "let eventPollTimer =",
+  );
+  assert(
+    helperSource.length > 0,
+    "Expected event-classification and auto-open helpers in web/app.html",
+  );
+
+  const evalAutoOpen = new Function(
+    "input",
+    `${helperSource}\nreturn shouldAutoOpenSingleEmptyProject(input);`,
+  );
+
+  const singleProject = [{ id: "p-1", name: "Solo App", token: "tok-1" }];
+  assertEquals(
+    evalAutoOpen({
+      projectsList: singleProject,
+      selectedId: null,
+      alreadyAutoOpened: false,
+      upgradePending: false,
+      projectId: "p-1",
+      events: {},
+    }),
+    true,
+  );
+  assertEquals(
+    evalAutoOpen({
+      projectsList: singleProject,
+      selectedId: null,
+      alreadyAutoOpened: false,
+      upgradePending: false,
+      projectId: "p-1",
+      events: { quickstart_test: [{ bucket: "2026-12-30T10", count: 1 }] },
+    }),
+    true,
+  );
+  assertEquals(
+    evalAutoOpen({
+      projectsList: singleProject,
+      selectedId: null,
+      alreadyAutoOpened: false,
+      upgradePending: false,
+      projectId: "p-1",
+      events: { signup: [{ bucket: "2026-12-30T10", count: 3 }] },
+    }),
+    false,
+  );
+  assertEquals(
+    evalAutoOpen({
+      projectsList: singleProject,
+      selectedId: null,
+      alreadyAutoOpened: true,
+      upgradePending: false,
+      projectId: "p-1",
+      events: {},
+    }),
+    false,
+  );
+  assertEquals(
+    evalAutoOpen({
+      projectsList: [
+        ...singleProject,
+        { id: "p-2", name: "Second App", token: "tok-2" },
+      ],
+      selectedId: null,
+      alreadyAutoOpened: false,
+      upgradePending: false,
+      projectId: "p-1",
+      events: {},
+    }),
+    false,
+  );
+  assertEquals(
+    evalAutoOpen({
+      projectsList: singleProject,
+      selectedId: null,
+      alreadyAutoOpened: false,
+      upgradePending: true,
+      projectId: "p-1",
+      events: {},
+    }),
+    false,
+  );
+
+  const detailBlock = extractSection(
+    html,
+    "const renderProjectDetail =",
+    "const loadCharts =",
+  );
+  assertStringIncludes(detailBlock, "autoOpenedSingleEmptyProject = true");
+  const listBlock = extractSection(
+    html,
+    "const renderProjectList =",
+    "const renderProjectDetail =",
+  );
+  assertStringIncludes(listBlock, "shouldAutoOpenSingleEmptyProject(");
 });

@@ -21,6 +21,9 @@ const expectedSlugs = [
   "silent-conversion-drop-alerts",
   "lightweight-anomaly-detection-without-prometheus",
   "welford-poisson-anomaly-detection-typescript",
+  "api-abuse-retry-loop-detection",
+  "vercel-serverless-event-monitoring",
+  "error-tracking-vs-business-event-anomaly-alerts",
 ];
 
 const expectedCalculatorModes: Record<string, "counts" | "conversion"> = {
@@ -35,6 +38,9 @@ const expectedCalculatorModes: Record<string, "counts" | "conversion"> = {
   "silent-conversion-drop-alerts": "conversion",
   "lightweight-anomaly-detection-without-prometheus": "counts",
   "welford-poisson-anomaly-detection-typescript": "counts",
+  "api-abuse-retry-loop-detection": "counts",
+  "vercel-serverless-event-monitoring": "counts",
+  "error-tracking-vs-business-event-anomaly-alerts": "conversion",
 };
 
 type ParsedJsonLd = {
@@ -91,13 +97,13 @@ const extractSdkImports = (code: string): string[] =>
 
 const sdkExportNames = new Set(Object.keys(anomalisaSdk));
 
-Deno.test("guides list contains all 11 expected guides with unique slugs, calculatorMode, and verified SDK imports", () => {
-  assertEquals(guidesLastmod, "2026-12-30");
+Deno.test("guides list contains all 14 expected guides with unique slugs, calculatorMode, and verified SDK imports", () => {
+  assertEquals(guidesLastmod, "2026-12-31");
   assertEquals(
     guides.map(({ slug }) => slug),
     expectedSlugs,
   );
-  assertEquals(new Set(guides.map(({ slug }) => slug)).size, 11);
+  assertEquals(new Set(guides.map(({ slug }) => slug)).size, 14);
   guides.forEach((guide) =>
     assertEquals(
       guide.calculatorMode,
@@ -254,6 +260,31 @@ Deno.test("problem and comparison guides cover target topics, deep-links, and ca
     'href="https://uriv.me/blog/anomaly-detection-with-welford-and-kv"',
   );
   assertStringIncludes(welfordHtml, "/calculator?mode=counts");
+
+  const abuseHtml = renderGuidePage("api-abuse-retry-loop-detection") ?? "";
+  assertStringIncludes(abuseHtml, "userSpike");
+  assertStringIncludes(abuseHtml, "userId");
+  assertStringIncludes(abuseHtml, "3.5 sigma");
+  assertStringIncludes(abuseHtml, "sendEvent");
+  assertStringIncludes(abuseHtml, "/calculator?mode=counts");
+
+  const vercelHtml = renderGuidePage("vercel-serverless-event-monitoring") ??
+    "";
+  assertStringIncludes(vercelHtml, "waitUntil");
+  assertStringIncludes(vercelHtml, "sendEvent");
+  assertStringIncludes(vercelHtml, "sendEvents");
+  assertStringIncludes(vercelHtml, "percentageDrop");
+  assertStringIncludes(vercelHtml, "/calculator?mode=counts");
+
+  const errorVsBizHtml = renderGuidePage(
+    "error-tracking-vs-business-event-anomaly-alerts",
+  ) ?? "";
+  assertStringIncludes(errorVsBizHtml, "Welford");
+  assertStringIncludes(errorVsBizHtml, "Poisson");
+  assertStringIncludes(errorVsBizHtml, "conversionDrop");
+  assertStringIncludes(errorVsBizHtml, "captureClientErrors");
+  assertStringIncludes(errorVsBizHtml, "sendEvent");
+  assertStringIncludes(errorVsBizHtml, "/calculator?mode=conversion");
 });
 
 Deno.test("new guides cover target topics and verified APIs", () => {

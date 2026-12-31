@@ -71,7 +71,7 @@ const runPosthogSnippetWithEnv = (
   };
 };
 
-Deno.test("web/index.html, web/docs.html, /calculator, and /guides share the tightened PostHog bot guard and web/app.html remains guarded", async () => {
+Deno.test("web/index.html, web/app.html, web/docs.html, /calculator, and /guides share the tightened PostHog bot guard", async () => {
   const [indexHtml, appHtml, docsHtml, guidesRes] = await Promise.all([
     Deno.readTextFile(new URL("./index.html", import.meta.url)),
     Deno.readTextFile(new URL("./app.html", import.meta.url)),
@@ -83,22 +83,16 @@ Deno.test("web/index.html, web/docs.html, /calculator, and /guides share the tig
 
   const expectedSnippet = normalizeWhitespace(posthogClientScript);
   assertEquals(extractPosthogSnippet(indexHtml), expectedSnippet);
+  assertEquals(extractPosthogSnippet(appHtml), expectedSnippet);
   assertEquals(extractPosthogSnippet(docsHtml), expectedSnippet);
   assertEquals(extractPosthogSnippet(calcHtml), expectedSnippet);
   assertEquals(extractPosthogSnippet(guidesHtml), expectedSnippet);
 
-  const appScriptBody = extractPosthogScriptBlock(appHtml);
-  assertStringIncludes(appScriptBody, "navigator.webdriver");
-  assertStringIncludes(
-    appScriptBody,
-    "HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium",
-  );
-
-  const scriptBody = extractPosthogScriptBlock(indexHtml);
+  const scriptBody = extractPosthogScriptBlock(appHtml);
   assertStringIncludes(scriptBody, "navigator.webdriver");
   assertStringIncludes(
     scriptBody,
-    "HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium",
+    "HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium|PhantomJS|Lighthouse",
   );
 
   const blockedEnvs = [

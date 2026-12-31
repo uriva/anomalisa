@@ -1,6 +1,11 @@
 import { assertEquals, assertFalse, assertStringIncludes } from "@std/assert";
 import { pipe } from "gamla";
+import {
+  type AnalyticsProperties,
+  injectCaptureServerEvent,
+} from "./analytics.ts";
 import { injectProjectLookup, injectVerifyUserToken } from "./db.ts";
+import { injectEmailFetch } from "./email.ts";
 import { httpHandler } from "./server.ts";
 import { injectTursoFetch } from "./turso.ts";
 
@@ -451,6 +456,312 @@ Deno.test("POST / returns 400 on invalid JSON and 500 on runtime Turso errors in
 
       const countsRes = await httpHandler(makeRpcReq("getEventCounts"));
       assertEquals(countsRes.status, 500);
+    })()
+  );
+});
+
+type HranaArg = { type?: string; value?: string | number };
+
+type HranaRequest = {
+  type?: string;
+  stmt?: { sql?: string; sql_id?: number; args?: HranaArg[] };
+  batch?: {
+    steps?: Array<
+      { stmt?: { sql?: string; sql_id?: number; args?: HranaArg[] } }
+    >;
+  };
+  sql_id?: number;
+  sql?: string;
+};
+
+const extractHranaArgs = (args?: HranaArg[]): Array<string | number> =>
+  (args ?? []).map((a) =>
+    a.type === "integer" ? Number(a.value) : a.value ?? ""
+  );
+
+const makeMockAdminTursoFetch = (
+  seenAdminKeys: Set<string>,
+) => {
+  const stepResult = (sql: string, args: Array<string | number>) => {
+    if (sql.includes("INSERT INTO admin_notifications")) {
+      const key = String(args[0] ?? "");
+      const inserted = !seenAdminKeys.has(key);
+      seenAdminKeys.add(key);
+      return {
+        cols: [],
+        rows: [],
+        affected_row_count: inserted ? 1 : 0,
+        last_insert_rowid: null,
+      };
+    }
+    if (sql.includes("FROM stats")) {
+      return {
+        cols: [
+          { name: "event_name", decltype: "TEXT" },
+          { name: "type", decltype: "TEXT" },
+          { name: "mean", decltype: "REAL" },
+          { name: "m2", decltype: "REAL" },
+          { name: "n", decltype: "REAL" },
+          { name: "last_bucket", decltype: "TEXT" },
+        ],
+        rows: [],
+        affected_row_count: 0,
+        last_insert_rowid: null,
+      };
+    }
+    if (sql.includes("RETURNING count")) {
+      return {
+        cols: [{ name: "count", decltype: "INTEGER" }],
+        rows: [[{ type: "integer", value: "1" }]],
+        affected_row_count: 1,
+        last_insert_rowid: null,
+      };
+    }
+    return {
+      cols: [],
+      rows: [],
+      affected_row_count: 0,
+      last_insert_rowid: null,
+    };
+  };
+
+  return async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const bodyText = input instanceof Request
+      ? await input.clone().text()
+      : String(init?.body ?? "");
+    const parsed: { requests?: HranaRequest[] } = JSON.parse(bodyText || "{}");
+    const sqlById = new Map<number, string>();
+    const results = (parsed.requests ?? []).map((req) => {
+      if (req.type === "store_sql") {
+        if (typeof req.sql_id === "number" && typeof req.sql === "string") {
+          sqlById.set(req.sql_id, req.sql);
+        }
+        return { type: "ok", response: { type: "store_sql" } };
+      }
+      if (req.type === "close") {
+        return { type: "ok", response: { type: "close" } };
+      }
+      if (req.type === "batch") {
+        const steps = req.batch?.steps ?? [];
+        return {
+          type: "ok",
+          response: {
+            type: "batch",
+            result: {
+              step_results: steps.map((step) => {
+                const sql = step.stmt?.sql ??
+                  (typeof step.stmt?.sql_id === "number"
+                    ? (sqlById.get(step.stmt.sql_id) ?? "")
+                    : "");
+                return stepResult(sql, extractHranaArgs(step.stmt?.args));
+              }),
+              step_errors: steps.map(() => null),
+            },
+          },
+        };
+      }
+      const sql = req.stmt?.sql ??
+        (typeof req.stmt?.sql_id === "number"
+          ? (sqlById.get(req.stmt.sql_id) ?? "")
+          : "");
+      return {
+        type: "ok",
+        response: {
+          type: "execute",
+          result: stepResult(sql, extractHranaArgs(req.stmt?.args)),
+        },
+      };
+    });
+    return new Response(
+      JSON.stringify({ baton: null, base_url: null, results }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  };
+};
+
+Deno.test("quickstart_test does not burn first_event_received while a subsequent real event fires it", () => {
+  const project = {
+    id: "proj-first-event-guard-1",
+    name: "Synthetic App",
+    token: "tok-first-event-guard-1",
+    owner: { id: "user-guard-1", email: "synthetic-dev@example.test" },
+  };
+  const seenAdminKeys = new Set<string>();
+  const capturedAnalytics: Array<{
+    distinctId: string;
+    event: string;
+    properties: AnalyticsProperties;
+  }> = [];
+  const capturedEmailSubjects: string[] = [];
+
+  const postEvent = (
+    endpoint: "sendEvent" | "sendEvents",
+    payload: Record<string, unknown>,
+  ) =>
+    httpHandler(
+      new Request("https://anomalisa.uriv.me/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint, payload }),
+      }),
+    );
+
+  return withEnv({
+    TURSO_DATABASE_URL: "https://turso.invalid",
+    TURSO_AUTH_TOKEN: "dummy",
+    AGENTMAIL_API_KEY: "test-key",
+  })(() =>
+    pipe(
+      injectProjectLookup((t) =>
+        Promise.resolve(t === project.token ? project : null)
+      ),
+      injectTursoFetch(makeMockAdminTursoFetch(seenAdminKeys)),
+      injectEmailFetch((_url, init) => {
+        const parsed = JSON.parse(init?.body ? String(init.body) : "{}");
+        capturedEmailSubjects.push(String(parsed.subject ?? ""));
+        return Promise.resolve(new Response("OK", { status: 200 }));
+      }),
+      injectCaptureServerEvent((distinctId, event, properties) => {
+        capturedAnalytics.push({
+          distinctId,
+          event,
+          properties: properties ?? {},
+        });
+        return Promise.resolve();
+      }),
+    )(async () => {
+      const testRes = await postEvent("sendEvent", {
+        token: project.token,
+        userId: "quickstart-test",
+        eventName: "quickstart_test",
+      });
+      assertEquals(testRes.status, 200);
+      assertEquals(seenAdminKeys.has(`first_event:${project.id}`), false);
+      assertEquals(
+        capturedAnalytics.some((e) => e.event === "first_event_received"),
+        false,
+      );
+      assertEquals(
+        capturedEmailSubjects.some((s) => s.includes("First event received")),
+        false,
+      );
+      assertEquals(
+        capturedAnalytics.some((e) => e.event === "first_test_event_received"),
+        true,
+      );
+
+      capturedAnalytics.length = 0;
+      capturedEmailSubjects.length = 0;
+
+      const realRes = await postEvent("sendEvent", {
+        token: project.token,
+        userId: "user-42",
+        eventName: "signup",
+      });
+      assertEquals(realRes.status, 200);
+      assertEquals(seenAdminKeys.has(`first_event:${project.id}`), true);
+      assertEquals(
+        capturedAnalytics.filter((e) => e.event === "first_event_received"),
+        [{
+          distinctId: project.owner.email,
+          event: "first_event_received",
+          properties: {
+            projectId: project.id,
+            projectName: project.name,
+            eventName: "signup",
+            userId: "user-42",
+          },
+        }],
+      );
+      assertEquals(
+        capturedEmailSubjects.some((s) => s.includes("First event received")),
+        true,
+      );
+
+      capturedAnalytics.length = 0;
+      const secondRealRes = await postEvent("sendEvent", {
+        token: project.token,
+        userId: "user-43",
+        eventName: "purchase",
+      });
+      assertEquals(secondRealRes.status, 200);
+      assertEquals(
+        capturedAnalytics.some((e) => e.event === "first_event_received"),
+        false,
+      );
+    })()
+  );
+});
+
+Deno.test("sendEvents with mixed quickstart_test and real event fires first_event_received for the real event", () => {
+  const project = {
+    id: "proj-first-event-guard-2",
+    name: "Synthetic Batch App",
+    token: "tok-first-event-guard-2",
+    owner: { id: "user-guard-2", email: "synthetic-batch@example.test" },
+  };
+  const seenAdminKeys = new Set<string>();
+  const capturedAnalytics: Array<{
+    distinctId: string;
+    event: string;
+    properties: AnalyticsProperties;
+  }> = [];
+
+  return withEnv({
+    TURSO_DATABASE_URL: "https://turso.invalid",
+    TURSO_AUTH_TOKEN: "dummy",
+    AGENTMAIL_API_KEY: "test-key",
+  })(() =>
+    pipe(
+      injectProjectLookup((t) =>
+        Promise.resolve(t === project.token ? project : null)
+      ),
+      injectTursoFetch(makeMockAdminTursoFetch(seenAdminKeys)),
+      injectEmailFetch(() =>
+        Promise.resolve(new Response("OK", { status: 200 }))
+      ),
+      injectCaptureServerEvent((distinctId, event, properties) => {
+        capturedAnalytics.push({
+          distinctId,
+          event,
+          properties: properties ?? {},
+        });
+        return Promise.resolve();
+      }),
+    )(async () => {
+      const res = await httpHandler(
+        new Request("https://anomalisa.uriv.me/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            endpoint: "sendEvents",
+            payload: {
+              token: project.token,
+              events: [
+                { eventName: "quickstart_test", userId: "quickstart-test" },
+                { eventName: "checkout_started", userId: "user-9" },
+              ],
+            },
+          }),
+        }),
+      );
+      assertEquals(res.status, 200);
+      assertEquals(
+        capturedAnalytics.filter((e) => e.event === "first_event_received"),
+        [{
+          distinctId: project.owner.email,
+          event: "first_event_received",
+          properties: {
+            projectId: project.id,
+            projectName: project.name,
+            eventName: "checkout_started",
+            userId: "user-9",
+          },
+        }],
+      );
     })()
   );
 });

@@ -24,7 +24,6 @@ import {
   sparkWindowHours,
 } from "./format.ts";
 import type { CreatedGithubIssue } from "./github.ts";
-import { siteOrigin } from "./guides.ts";
 import { escapeHtml } from "./page.ts";
 import { getTurso } from "./turso.ts";
 
@@ -698,94 +697,3 @@ export const sendTestAnomalyAlert = (
     text: `${notice}\n\n${anomaliesText(anomalies, counts)}`,
   });
 };
-
-const setupSnippetSdkCode = (projectToken: string) =>
-  `npm install anomalisa
-
-import { sendEvent } from "anomalisa";
-
-await sendEvent({
-  token: ${JSON.stringify(projectToken)},
-  userId: "user-1",
-  eventName: "signup",
-});`;
-
-const setupSnippetCurlCode = (projectToken: string) =>
-  `curl -X POST ${siteOrigin}/ \\
-  -H "Content-Type: application/json" \\
-  -d '${
-    JSON.stringify({
-      endpoint: "sendEvent",
-      payload: {
-        token: projectToken,
-        userId: "user-1",
-        eventName: "signup",
-      },
-    }).replaceAll("'", "'\\''")
-  }'`;
-
-export const setupSnippetEmailText = (
-  projectName: string,
-  projectToken: string,
-) =>
-  [
-    `Anomalisa setup snippet for ${projectName}`,
-    "",
-    `Project token: ${projectToken}`,
-    "",
-    "1. Install and send your first event (TypeScript / Node / Edge):",
-    "",
-    setupSnippetSdkCode(projectToken),
-    "",
-    "2. Or test right away with cURL:",
-    "",
-    setupSnippetCurlCode(projectToken),
-    "",
-    `Dashboard: ${siteOrigin}/app`,
-    `Docs: ${siteOrigin}/docs`,
-  ].join("\n");
-
-export const setupSnippetEmailHtml = (
-  projectName: string,
-  projectToken: string,
-) => {
-  const safeName = escapeHtml(projectName);
-  const safeToken = escapeHtml(projectToken);
-  const safeSdk = escapeHtml(setupSnippetSdkCode(projectToken));
-  const safeCurl = escapeHtml(setupSnippetCurlCode(projectToken));
-  const codeBlockStyle =
-    "background-color: #0f172a; color: #e2e8f0; border-radius: 6px; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.5; overflow-x: auto; white-space: pre; margin: 8px 0 16px 0;";
-  return `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 24px;">
-      <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-        <div style="background-color: #0f172a; padding: 24px; color: #ffffff;">
-          <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; color: #94a3b8; margin-bottom: 4px;">anomalisa setup</div>
-          <h1 style="margin: 0; font-size: 20px; font-weight: 700; color: #ffffff; line-height: 1.2;">Setup snippet for ${safeName}</h1>
-        </div>
-        <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
-          <p style="margin: 0 0 12px 0;">Here is your project token and copy-paste setup snippet so you can wire up <strong>${safeName}</strong> from your laptop:</p>
-          <p style="margin: 0 0 16px 0; font-size: 13px;"><strong>Project token:</strong> <code style="background-color: #f1f5f9; padding: 2px 6px; border-radius: 4px; word-break: break-all;">${safeToken}</code></p>
-          <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b;">TypeScript / JavaScript</div>
-          <pre style="${codeBlockStyle}">${safeSdk}</pre>
-          <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b;">cURL</div>
-          <pre style="${codeBlockStyle}">${safeCurl}</pre>
-          <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #f1f5f9; font-size: 13px;">
-            <a href="${siteOrigin}/app" style="color: #1d4ed8; font-weight: 600; text-decoration: none; margin-right: 16px;">Open Dashboard</a>
-            <a href="${siteOrigin}/docs" style="color: #1d4ed8; font-weight: 600; text-decoration: none;">Read Docs</a>
-          </div>
-        </div>
-      </div>
-    </div>`;
-};
-
-export const sendSetupSnippetEmail = (
-  toEmail: string,
-  projectName: string,
-  projectToken: string,
-) =>
-  sendEmail({
-    to: toEmail,
-    subject: `[Anomalisa] Setup snippet for ${projectName}`,
-    html: setupSnippetEmailHtml(projectName, projectToken),
-    text: setupSnippetEmailText(projectName, projectToken),
-  });

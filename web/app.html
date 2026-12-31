@@ -713,8 +713,48 @@
         ? `${apiUrl}/`
         : "https://anomalisa.uriv.me/";
 
-    const buildQuickstartSnippets = (token) => {
+    const resolveQuickstartContext = (source = {}) => {
+      const slug = String(source?.slug ?? "").trim().toLowerCase();
+      const rawMode = String(source?.mode ?? "").trim().toLowerCase();
+      const tab = slug.includes("nextjs") || slug.includes("next-js")
+        ? "nextjs"
+        : slug.includes("cloudflare") || slug.includes("worker") ||
+            slug.includes("hono") || slug.includes("edge")
+        ? "edge"
+        : slug.includes("batch")
+        ? "batching"
+        : slug.includes("curl")
+        ? "curl"
+        : "ts";
+      const mode = rawMode === "conversion" || slug.includes("conversion") ||
+          slug.includes("payment-drop")
+        ? "conversion"
+        : "counts";
+      return { tab, mode };
+    };
+
+    const buildQuickstartSnippets = (token, source = {}) => {
       const tokenJson = JSON.stringify(token);
+      const { mode } = resolveQuickstartContext(source);
+      if (mode === "conversion") {
+        const conversionCurlBody = JSON.stringify({
+          endpoint: "sendEvents",
+          payload: {
+            token,
+            events: [
+              { eventName: "checkout_started", userId: "user-1" },
+              { eventName: "checkout_completed", userId: "user-1" },
+            ],
+          },
+        }).replaceAll("'", "'\\''");
+        return {
+          ts: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\n// Track paired funnel events with the same userId for automatic conversion-drop alerts:\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "checkout_started",\n});\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "checkout_completed",\n});`,
+          nextjs: `// npm i anomalisa — app/api/checkout/route.ts\nimport { NextResponse, after } from "next/server";\nimport { sendEvent } from "anomalisa";\n\nexport const POST = async (req: Request) => {\n  const { userId, step } = await req.json();\n  after(() =>\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: step === "completed" ? "checkout_completed" : "checkout_started",\n    }).catch(() => {}),\n  );\n  return NextResponse.json({ ok: true });\n};`,
+          edge: `// npm i anomalisa\nimport { Hono } from "hono";\nimport { sendEvent } from "anomalisa";\n\nconst app = new Hono();\n\napp.post("/api/checkout", async (c) => {\n  const { userId, step } = await c.req.json();\n  c.executionCtx.waitUntil(\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: step === "completed" ? "checkout_completed" : "checkout_started",\n    }).catch(() => {}),\n  );\n  return c.json({ ok: true });\n});\n\nexport default app;`,
+          batching: `// npm i anomalisa\nimport { createEventBatcher, sendEvents } from "anomalisa";\n\nconst batcher = createEventBatcher({\n  token: ${tokenJson},\n  flushIntervalMs: 10_000,\n});\n\nbatcher.record("checkout_started", "user-1");\nbatcher.record("checkout_completed", "user-1");\nawait batcher.flush();\n\n// Or send paired funnel events in one batch:\nawait sendEvents({\n  token: ${tokenJson},\n  events: [\n    { eventName: "checkout_started", userId: "user-1", count: 1 },\n    { eventName: "checkout_completed", userId: "user-1", count: 1 },\n  ],\n});`,
+          curl: `curl -X POST ${quickstartEndpointUrl()} \\\n  -H "Content-Type: application/json" \\\n  -d '${conversionCurlBody}'`,
+        };
+      }
       const curlBody = JSON.stringify({
         endpoint: "sendEvent",
         payload: { token, userId: "user-1", eventName: "signup" },
@@ -875,10 +915,30 @@
     let authenticatedCaptured = false;
     let notifiedSignupEmail = null;
     let selectedProjectId = null;
+    let autoOpenedSingleEmptyProject = false;
     let projects = [];
     let eventCountsCache = {};
+    const isSyntheticTestEvent = (name) => name === "quickstart_test";
     const hasEvents = (events) =>
       Boolean(events && Object.keys(events).length > 0);
+    const hasRealEventNames = (names) =>
+      names.some((name) => !isSyntheticTestEvent(name));
+    const hasRealEvents = (events) =>
+      Boolean(events && hasRealEventNames(Object.keys(events)));
+    const shouldAutoOpenSingleEmptyProject = ({
+      projectsList,
+      selectedId,
+      alreadyAutoOpened,
+      upgradePending,
+      projectId,
+      events,
+    }) =>
+      !alreadyAutoOpened &&
+      !selectedId &&
+      !upgradePending &&
+      projectsList.length === 1 &&
+      projectsList[0]?.id === projectId &&
+      !hasRealEvents(events);
     const setCachedEvents = (token, events) => {
       if (hasEvents(events)) {
         eventCountsCache[token] = events;
@@ -1369,6 +1429,7 @@
           if (window.posthog) window.posthog.reset();
           authenticatedCaptured = false;
           notifiedSignupEmail = null;
+          autoOpenedSingleEmptyProject = false;
           billingStatus = null;
           billingStatusPromise = null;
           db.auth.signOut();
@@ -1469,6 +1530,25 @@
             (result) => {
               const events = result.events ?? {};
               setCachedEvents(p.token, events);
+              if (
+                shouldAutoOpenSingleEmptyProject({
+                  projectsList: projects,
+                  selectedId: selectedProjectId,
+                  alreadyAutoOpened: autoOpenedSingleEmptyProject,
+                  upgradePending: pendingUpgrade,
+                  projectId: p.id,
+                  events,
+                })
+              ) {
+                autoOpenedSingleEmptyProject = true;
+                selectedProjectId = p.id;
+                window.posthog?.capture("project_auto_opened", {
+                  projectId: p.id,
+                  ...entrySource,
+                });
+                renderProjectDetail();
+                return;
+              }
               const meta = Array.from(
                 document.querySelectorAll(".project-meta"),
               ).find((el) => el.dataset.token === p.token);
@@ -1496,25 +1576,48 @@
 
       const cachedEvents = eventCountsCache[project.token];
       const hasCachedEvents = hasEvents(cachedEvents);
-      const quickstartSnippets = buildQuickstartSnippets(project.token);
-      let activeQuickstartTab = "ts";
-      let awaitingFirstEvent = false;
-      let settingsExpanded = hasCachedEvents;
+      const hasCachedRealEvents = hasRealEvents(cachedEvents);
+      const quickstartContext = resolveQuickstartContext(entrySource);
+      const quickstartSnippets = buildQuickstartSnippets(
+        project.token,
+        entrySource,
+      );
+      let activeQuickstartTab = quickstartContext.tab;
+      let awaitingFirstRealEvent = !hasCachedRealEvents;
+      let justSentTestEvent = false;
+      let settingsExpanded = hasCachedRealEvents;
       let pollInFlight = false;
       let latestEventNames = hasCachedEvents ? Object.keys(cachedEvents) : [];
       let quickstartManualOverride = null;
 
       const isTestEventOnly = (names) =>
-        names.length === 1 && names[0] === "quickstart_test";
+        names.length > 0 && !hasRealEventNames(names);
       const isQuickstartVisible = (names) =>
         quickstartManualOverride === null
-          ? names.length === 0
+          ? !hasRealEventNames(names)
           : quickstartManualOverride;
       const syncQuickstartUi = (names) => {
         const visible = isQuickstartVisible(names);
+        const testOnly = isTestEventOnly(names);
+        const realPresent = hasRealEventNames(names);
         const quickstartEl = document.getElementById("quickstart-section");
+        const chartsSectionEl = document.getElementById("charts-section");
         if (quickstartEl) {
           quickstartEl.style.display = visible ? "" : "none";
+        }
+        if (
+          quickstartEl &&
+          chartsSectionEl &&
+          quickstartEl.parentNode === chartsSectionEl.parentNode
+        ) {
+          if (names.length > 0) {
+            chartsSectionEl.parentNode.insertBefore(
+              chartsSectionEl,
+              quickstartEl,
+            );
+          } else {
+            quickstartEl.parentNode.insertBefore(quickstartEl, chartsSectionEl);
+          }
         }
         const toggleBtn = document.getElementById("toggle-quickstart");
         if (toggleBtn) {
@@ -1523,19 +1626,27 @@
         }
         const subtitleEl = document.getElementById("quickstart-subtitle");
         if (subtitleEl) {
-          subtitleEl.textContent = names.length === 0
-            ? "Send your first event to start building a baseline:"
+          subtitleEl.textContent = testOnly
+            ? "Test event received. Now wire it into your app:"
+            : names.length === 0
+            ? (quickstartContext.mode === "conversion"
+              ? "Send paired funnel events with the same userId to start monitoring conversion drops:"
+              : "Send your first event to start building a baseline:")
             : "Use these pre-filled snippets to send events from your app:";
         }
         const listeningEl = document.getElementById("listening-indicator");
+        const listeningTextEl = document.getElementById("listening-text");
         if (listeningEl) {
-          listeningEl.style.display = names.length === 0 ? "" : "none";
+          listeningEl.style.display = realPresent ? "none" : "";
+        }
+        if (listeningTextEl) {
+          listeningTextEl.textContent = testOnly
+            ? "Listening for your first real event..."
+            : "Listening for your first event...";
         }
         const calloutEl = document.getElementById("test-only-callout");
         if (calloutEl) {
-          calloutEl.style.display = isTestEventOnly(names) && !visible
-            ? "flex"
-            : "none";
+          calloutEl.style.display = testOnly && !visible ? "flex" : "none";
         }
       };
 
@@ -1549,8 +1660,8 @@
           </div>
           <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
             <button class="btn-secondary" id="toggle-quickstart" type="button" aria-controls="quickstart-section" aria-expanded="${
-        hasCachedEvents ? "false" : "true"
-      }">${hasCachedEvents ? "Setup snippet" : "Hide setup"}</button>
+        hasCachedRealEvents ? "false" : "true"
+      }">${hasCachedRealEvents ? "Setup snippet" : "Hide setup"}</button>
             <button class="btn-secondary" id="send-test-anomaly" type="button" title="Sends a sample alert email without recording an event" aria-label="Send Test Anomaly Email (sends a sample alert email without recording an event)">Send Test Anomaly Email</button>
             <button class="btn-danger" id="delete-project">Delete</button>
           </div>
@@ -1571,7 +1682,7 @@
         </div>
 
         <div class="quickstart-card" id="quickstart-section"${
-        hasCachedEvents ? ' style="display:none"' : ""
+        hasCachedRealEvents ? ' style="display:none"' : ""
       }>
           <div class="quickstart-header">
             <h2>Quickstart</h2>
@@ -1584,16 +1695,26 @@
           <p class="muted" id="quickstart-subtitle">Send your first event to start building a baseline:</p>
           <div class="listening-status" id="listening-indicator">
             <span class="pulse-dot"></span>
-            <span>Listening for your first event...</span>
+            <span id="listening-text">Listening for your first event...</span>
           </div>
           <p class="muted" id="test-event-msg" style="margin-top:0.35rem"></p>
           <p class="muted" id="email-quickstart-msg" role="status" aria-live="polite" style="margin-top:0.35rem"></p>
           <div class="quickstart-tabs">
-            <button class="quickstart-tab active" data-quickstart-tab="ts" type="button">TypeScript</button>
-            <button class="quickstart-tab" data-quickstart-tab="nextjs" type="button">Next.js</button>
-            <button class="quickstart-tab" data-quickstart-tab="edge" type="button">Cloudflare / Hono</button>
-            <button class="quickstart-tab" data-quickstart-tab="batching" type="button">Batching</button>
-            <button class="quickstart-tab" data-quickstart-tab="curl" type="button">cURL</button>
+            <button class="quickstart-tab${
+        activeQuickstartTab === "ts" ? " active" : ""
+      }" data-quickstart-tab="ts" type="button">TypeScript</button>
+            <button class="quickstart-tab${
+        activeQuickstartTab === "nextjs" ? " active" : ""
+      }" data-quickstart-tab="nextjs" type="button">Next.js</button>
+            <button class="quickstart-tab${
+        activeQuickstartTab === "edge" ? " active" : ""
+      }" data-quickstart-tab="edge" type="button">Cloudflare / Hono</button>
+            <button class="quickstart-tab${
+        activeQuickstartTab === "batching" ? " active" : ""
+      }" data-quickstart-tab="batching" type="button">Batching</button>
+            <button class="quickstart-tab${
+        activeQuickstartTab === "curl" ? " active" : ""
+      }" data-quickstart-tab="curl" type="button">cURL</button>
           </div>
           <div class="quickstart-code-wrap">
             <pre class="quickstart-code" id="quickstart-code"></pre>
@@ -1601,8 +1722,18 @@
           <p class="quickstart-hint">Or click <strong>Send Test Anomaly Email</strong> above to preview a sample alert email without recording an event.</p>
         </div>
 
+        <div class="section" id="charts-section">
+          <h2>Activity <span style="font-weight:400;font-size:0.8rem;color:#555">events per hour, last 7 days</span></h2>
+          <div id="charts"><p class="muted">Loading...</p></div>
+        </div>
+
+        <div class="section">
+          <h2>Anomalies</h2>
+          <div id="anomalies-list"><p class="muted">Loading...</p></div>
+        </div>
+
         <details class="section settings-details" data-settings-section="webhook"${
-        hasCachedEvents ? " open" : ""
+        hasCachedRealEvents ? " open" : ""
       }>
           <summary class="settings-summary"><h2>Webhook</h2></summary>
           <div class="row">
@@ -1624,7 +1755,7 @@
         </details>
 
         <details class="section settings-details" data-settings-section="emails"${
-        hasCachedEvents ? " open" : ""
+        hasCachedRealEvents ? " open" : ""
       }>
           <summary class="settings-summary"><h2>Team alert emails <span class="plan-badge pro" style="margin-left:0.35rem">Pro</span></h2></summary>
           <div class="row">
@@ -1636,7 +1767,7 @@
         </details>
 
         <details class="section settings-details" data-settings-section="github"${
-        hasCachedEvents ? " open" : ""
+        hasCachedRealEvents ? " open" : ""
       }>
           <summary class="settings-summary"><h2>GitHub <span id="github-status" style="font-weight:400;font-size:0.8rem;color:#555"></span></h2></summary>
           <div class="row">
@@ -1650,16 +1781,6 @@
           <p class="muted" id="github-msg"></p>
           <div id="github-pro-gate"></div>
         </details>
-
-        <div class="section" id="charts-section" style="margin-top:2rem">
-          <h2>Activity <span style="font-weight:400;font-size:0.8rem;color:#555">events per hour, last 7 days</span></h2>
-          <div id="charts"><p class="muted">Loading...</p></div>
-        </div>
-
-        <div class="section">
-          <h2>Anomalies</h2>
-          <div id="anomalies-list"><p class="muted">Loading...</p></div>
-        </div>
       </div>
     `);
 
@@ -1703,8 +1824,10 @@
         const msg = document.getElementById("test-event-msg");
         sendTestEventBtn.disabled = true;
         if (msg) msg.textContent = "Sending test event...";
-        awaitingFirstEvent = true;
-        if (latestEventNames.length === 0) quickstartManualOverride = null;
+        justSentTestEvent = true;
+        if (!hasRealEventNames(latestEventNames)) {
+          quickstartManualOverride = null;
+        }
         try {
           await apiCall("sendEvent", {
             token: project.token,
@@ -1714,9 +1837,10 @@
           window.posthog?.capture("quickstart_test_event_sent", {
             projectId: project.id,
           });
-          if (msg) msg.textContent = "Test event sent! Refreshing activity...";
+          if (msg) msg.textContent = "";
           await loadCharts(true);
         } catch (e) {
+          justSentTestEvent = false;
           if (msg) msg.textContent = e.message || "Failed to send test event";
         } finally {
           if (sendTestEventBtn.isConnected) sendTestEventBtn.disabled = false;
@@ -1802,6 +1926,7 @@
         "click",
         () => {
           stopEventPolling();
+          autoOpenedSingleEmptyProject = true;
           selectedProjectId = null;
           renderProjectList();
         },
@@ -1915,13 +2040,12 @@
           : "No events yet";
 
         const names = Object.keys(events);
+        const realPresent = hasRealEventNames(names);
         latestEventNames = names;
         syncQuickstartUi(names);
         const chartsEl = document.getElementById("charts");
-        if (names.length === 0) {
-          awaitingFirstEvent = true;
-          chartsEl.innerHTML =
-            "<p class='muted'>No events recorded yet. Click <strong>Send a test event</strong> above or send an event with the SDK or curl to see activity here.</p>";
+        if (!realPresent) {
+          awaitingFirstRealEvent = true;
           if (!eventPollTimer) {
             eventPollTimer = setInterval(() => {
               if (!pollInFlight && selectedProjectId === project.id) {
@@ -1929,23 +2053,36 @@
               }
             }, 3000);
           }
+        } else {
+          stopEventPolling();
+          if (!settingsExpanded) {
+            settingsExpanded = true;
+            document.querySelectorAll("details[data-settings-section]").forEach(
+              (el) => {
+                el.open = true;
+              },
+            );
+          }
+        }
+        if (names.length === 0) {
+          chartsEl.innerHTML =
+            "<p class='muted'>No events recorded yet. Click <strong>Send a test event</strong> above or send an event with the SDK or curl to see activity here.</p>";
           return;
         }
 
-        stopEventPolling();
-        if (!settingsExpanded) {
-          settingsExpanded = true;
-          document.querySelectorAll("details[data-settings-section]").forEach(
-            (el) => {
-              el.open = true;
-            },
-          );
-        }
-        if (awaitingFirstEvent) {
-          awaitingFirstEvent = false;
-          const bannerEl = document.getElementById("first-event-banner");
+        const bannerEl = document.getElementById("first-event-banner");
+        if (realPresent && awaitingFirstRealEvent) {
+          awaitingFirstRealEvent = false;
+          justSentTestEvent = false;
           if (bannerEl) {
             bannerEl.textContent = "First event received! Your chart is live.";
+            bannerEl.style.display = "block";
+          }
+        } else if (justSentTestEvent && isTestEventOnly(names)) {
+          justSentTestEvent = false;
+          if (bannerEl) {
+            bannerEl.textContent =
+              "Test event received! Your chart is live. Now wire Anomalisa into your app below.";
             bannerEl.style.display = "block";
           }
         }
@@ -2365,6 +2502,7 @@
         }
         authenticatedCaptured = false;
         notifiedSignupEmail = null;
+        autoOpenedSingleEmptyProject = false;
         billingStatus = null;
         billingStatusPromise = null;
         selectedProjectId = null;

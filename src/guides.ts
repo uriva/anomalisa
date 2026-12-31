@@ -2,7 +2,7 @@ import { posthogClientScript } from "./analytics.ts";
 import { escapeHtml } from "./page.ts";
 
 export const siteOrigin = "https://anomalisa.uriv.me";
-export const guidesLastmod = "2026-12-30";
+export const guidesLastmod = "2026-12-31";
 
 const ogImageUrl = `${siteOrigin}/og.png`;
 const ogImageAlt = "anomalisa: zero-config statistical anomaly detection";
@@ -1192,7 +1192,7 @@ console.log(\`Found \${anomalies.length} stored anomalies\`);`,
       "Learn why exception trackers stay green when signups or checkouts fall to zero, and how hourly Welford + Poisson baselines and conversionDrop catch silent regressions in TypeScript.",
     category: "Silent failures",
     calculatorMode: "conversion",
-    datePublished: guidesLastmod,
+    datePublished: "2026-12-30",
     intro: [
       "Your error tracker only wakes you up when code throws an unhandled exception or returns HTTP 500. Yet some of the most expensive production regressions produce zero exceptions: a broken OAuth redirect, an overly strict form validator, an expired third-party API key handled gracefully as 4xx, or a Stripe price mismatch.",
       "Everything in your monitoring dashboard looks green while `signup_completed` and `checkout_completed` quietly fall to zero. Catching silent failures requires alerting on missing positive events, not just loud crashes.",
@@ -1277,7 +1277,7 @@ export const fetchSilentDrops = async (authToken: string) => {
       "Alert on traffic drops, error spikes, and per-user abuse without operating Prometheus, Alertmanager, Grafana, or brittle static thresholds using Welford + Poisson baselines in TypeScript.",
     category: "Zero-config alerting",
     calculatorMode: "counts",
-    datePublished: guidesLastmod,
+    datePublished: "2026-12-30",
     intro: [
       "Prometheus, Alertmanager, and Grafana are great when you have a dedicated infrastructure team monitoring cluster CPU, memory, and p99 latency histograms. For solo founders and small product teams who just want an email when signups stop or 5xx errors spike, maintaining a time-series stack and hand-tuned PromQL rules is heavy overhead.",
       "Static thresholds are even worse: `rate(signups[1h]) < 10` wakes you up every Sunday at 3am, and once your app grows 5x, the same threshold stops firing when half your checkout flow breaks.",
@@ -1371,7 +1371,7 @@ export const loadStatusSnapshot = async (authToken: string) => {
       "Walkthrough of decaying Welford online mean and variance, log-space Poisson tail p-values, overdispersion fallback, and low-volume guards for hourly event streams in TypeScript.",
     category: "Detection math",
     calculatorMode: "counts",
-    datePublished: guidesLastmod,
+    datePublished: "2026-12-30",
     intro: [
       "Detecting anomalies in hourly event counts sounds simple until you hit real production edge cases: storing long rolling histories gets expensive, normal z-scores misfire on low discrete counts, and pure Poisson models over-alert when traffic is bursty.",
       "This guide walks through the exact online math Anomalisa runs on hourly UTC buckets (`YYYY-MM-DDTHH`): exponentially decayed Welford statistics, a variance-ratio switch between exact Poisson tail checks and `3 sigma`, and practical low-volume guards. For the original architectural deep dive and edge-storage backstory, read [Anomaly Detection with Welford's Algorithm and KV](https://uriv.me/blog/anomaly-detection-with-welford-and-kv).",
@@ -1493,6 +1493,324 @@ export const emitAndInspect = async (authToken: string) => {
               },
             ],
           },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "api-abuse-retry-loop-detection",
+    title:
+      "Catch single-user API abuse, scraping bursts, and retry loops with per-user anomaly alerts",
+    shortTitle: "API abuse & retry loops",
+    description:
+      "Detect single-account scraping bursts, credential abuse, and runaway client retry loops using Anomalisa's per-user userSpike baseline without noisy global thresholds.",
+    category: "Abuse & reliability",
+    calculatorMode: "counts",
+    datePublished: guidesLastmod,
+    intro: [
+      "A single buggy mobile client stuck in a retry loop or one compromised API key scraping your search endpoint rarely moves your global request chart enough to trip a static traffic alarm. By the time aggregate volume looks unusual, that one actor has already burned through your database connections or third-party AI quota.",
+      "Passing an opaque `userId` to `sendEvent` unlocks Anomalisa's `userSpike` detector automatically. Instead of guessing static per-user rate limits for every endpoint, Anomalisa learns the normal hourly maximum per user and alerts you when one account breaks far above it.",
+    ],
+    sections: [
+      {
+        heading: "1. Why global traffic thresholds miss single-user abuse",
+        paragraphs: [
+          "Aggregate request counters blend thousands of normal users together. If your API handles 4,000 requests per hour and one runaway integration starts hammering an expensive export route 120 times per hour, total traffic only rises by 3%.",
+        ],
+        bullets: [
+          "Raising global thresholds to survive normal daytime traffic hides targeted scraping, token abuse, and broken webhook retry loops.",
+          "Hardcoding static per-user caps requires maintaining separate rules for every endpoint and breaks whenever power users grow.",
+          "Tracking per-user maxima statistically catches both malicious scrapers and accidental `useEffect` or queue retry loops on the first bad hour.",
+        ],
+      },
+      {
+        heading: "2. How per-user userSpike detection works",
+        paragraphs: [
+          "Whenever you include `userId` on an event, Anomalisa tracks per-user hourly counts alongside the event total and updates a decaying Welford baseline (`statsDecay = 0.98`, `minDataPoints = 3`) over the highest single-user count seen each hour.",
+        ],
+        bullets: [
+          "Triggers `userSpike` when any single user exceeds the per-user hourly max baseline by more than `3.5 sigma`.",
+          "Applies low-volume guards so tiny blips never page: requires `count >= 3`, and requires `count >= 5` when the historical hourly max mean is between `0` and `1`.",
+          "Identifies the offending opaque `userId` directly in the anomaly record and alert email so you can inspect or throttle that account immediately.",
+        ],
+      },
+      {
+        heading: "3. Instrument sensitive routes and inspect userSpike alerts",
+        paragraphs: [
+          "Attach an opaque account ID, API key ID, or hashed tenant identifier as `userId` on high-cost endpoints (never raw emails or IP addresses). Use `createEventBatcher` on busy API servers to coalesce counts per `(eventName, userId)` in memory, or `sendEvent` directly for lower-volume routes.",
+        ],
+        codes: [
+          {
+            label: "src/abuseMonitor.ts",
+            content:
+              `import { createEventBatcher, getAnomalies, sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const apiBatcher = createEventBatcher({
+  token,
+  flushIntervalMs: 10_000,
+  maxBatchSize: 100,
+  maxPendingEvents: 500,
+});
+
+export const recordSearchQuery = (accountId: string) => {
+  if (!token) return;
+  apiBatcher.record("search_executed", accountId);
+};
+
+export const recordRateLimitHit = (accountId: string) =>
+  token
+    ? sendEvent({
+      token,
+      eventName: "api_rate_limited",
+      userId: accountId,
+    }).catch(() => {})
+    : Promise.resolve();
+
+export const listUserSpikeAlerts = async (authToken: string) => {
+  const { anomalies } = await getAnomalies({ token, authToken });
+  return anomalies.filter((item) => item.metric === "userSpike");
+};`,
+          },
+        ],
+        subsections: [
+          {
+            heading: "Which events pair best with userId",
+            bullets: [
+              "`search_executed`, `report_exported`, and `ai_completion_requested` to catch scraping and runaway quota burn.",
+              "`auth_failed` and `api_rate_limited` with an opaque key or session hash to spot credential stuffing and broken retry clients.",
+              "Keep `eventName` low-cardinality and test how your hourly counts behave against Welford + Poisson bounds in the [event-count anomaly calculator](/calculator?mode=counts).",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "vercel-serverless-event-monitoring",
+    title:
+      "Monitor Vercel serverless functions, webhooks, and API routes without dropping telemetry",
+    shortTitle: "Vercel serverless functions",
+    description:
+      "Use waitUntil and non-blocking batching in Vercel serverless Node and TypeScript functions so cold starts or early freezes never drop signup, webhook, or API route alerts.",
+    category: "Serverless functions",
+    calculatorMode: "counts",
+    datePublished: guidesLastmod,
+    intro: [
+      "Serverless functions freeze execution the moment they return an HTTP response. If you call `sendEvent` as a bare fire-and-forget promise in a Vercel Function, the runtime can suspend the container before the outbound POST finishes, silently dropping telemetry during traffic bursts or cold starts.",
+      "Wrapping `sendEvent` or `sendEvents` in `waitUntil` from `@vercel/functions` keeps responses fast while guaranteeing that Anomalisa receives every signup, webhook, and route event before the invocation shuts down.",
+    ],
+    sections: [
+      {
+        heading: "1. Install anomalisa and @vercel/functions",
+        paragraphs: [
+          "`anomalisa` ships zero runtime dependencies and uses standard `fetch`. Store your project token from `/app` as `ANOMALISA_TOKEN` in your Vercel project environment variables.",
+        ],
+        codes: [
+          {
+            label: "Terminal",
+            content: `npm i anomalisa @vercel/functions`,
+          },
+        ],
+      },
+      {
+        heading: "2. Send non-blocking events with waitUntil",
+        paragraphs: [
+          "Pass the `sendEvent` promise to `waitUntil` and attach `.catch(() => {})` so a transient network blip never fails a user request or leaves an unhandled rejection. The SDK retries failed POSTs up to 2 times with a 500ms initial backoff and a 5-second per-attempt timeout.",
+        ],
+        codes: [
+          {
+            label: "api/signup.ts",
+            content: `import { waitUntil } from "@vercel/functions";
+import { sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+const trackInBackground = (eventName: string, userId?: string) => {
+  if (!token) return;
+  waitUntil(
+    sendEvent({
+      token,
+      eventName,
+      ...(userId ? { userId } : {}),
+    }).catch(() => {}),
+  );
+};
+
+export const POST = async (request: Request): Promise<Response> => {
+  const { userId } = await request.json();
+  trackInBackground("signup_started", userId);
+
+  const created = await createAccount(userId);
+  if (!created.ok) {
+    trackInBackground("signup_failed", userId);
+    return Response.json({ error: "Signup failed" }, { status: 500 });
+  }
+
+  trackInBackground("signup_completed", userId);
+  return Response.json({ ok: true }, { status: 201 });
+};`,
+          },
+        ],
+        subsections: [
+          {
+            heading: "Batch multiple events per invocation with sendEvents",
+            paragraphs: [
+              "Avoid long-lived interval timers inside short-lived serverless functions. When a webhook handler or API route produces several events in one invocation, send them in a single `sendEvents` call inside `waitUntil` so every event flushes cleanly before the function freezes.",
+            ],
+            codes: [
+              {
+                label: "api/webhooks/billing.ts",
+                content: `import { waitUntil } from "@vercel/functions";
+import { sendEvents } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const POST = async (request: Request): Promise<Response> => {
+  const accountId = request.headers.get("x-account-id") ?? undefined;
+  const ok = await processBillingWebhook(await request.text());
+
+  if (token) {
+    waitUntil(
+      sendEvents({
+        token,
+        events: ok
+          ? [
+            { eventName: "webhook_received", userId: accountId },
+            { eventName: "invoice_paid", userId: accountId },
+          ]
+          : [
+            { eventName: "webhook_received", userId: accountId },
+            { eventName: "webhook_failed", userId: accountId },
+          ],
+      }).catch(() => {}),
+    );
+  }
+
+  return new Response(ok ? "ok" : "error", { status: ok ? 200 : 500 });
+};`,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        heading: "3. Catch silent route drops and verify buckets",
+        paragraphs: [
+          "Once your serverless routes report positive completions like `signup_completed` and `webhook_received`, Anomalisa's hourly empty-bucket checks run `percentageDrop` across rolling `2h`, `6h`, and `24h` windows alongside Welford + Poisson `totalCount` checks. If a bad Vercel deployment breaks routing, middleware, or environment variables, you get emailed even when zero exceptions are logged.",
+        ],
+        codes: [
+          {
+            label: "scripts/checkServerlessCounts.ts",
+            content: `import { getAnomalies, getEventCounts } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+const authToken = process.env.ANOMALISA_AUTH_TOKEN ?? "";
+
+const [{ anomalies }, { events }] = await Promise.all([
+  getAnomalies({ token, authToken }),
+  getEventCounts({ token, authToken }),
+]);
+
+console.log({
+  anomalies: anomalies.length,
+  signupBuckets: (events.signup_completed ?? []).slice(-6),
+});`,
+          },
+        ],
+        bullets: [
+          "Use Next.js `after()` from `next/server` in Next.js 15+ App Router routes, or `waitUntil` from `@vercel/functions` in standalone Vercel Functions.",
+          "Preview how hourly drop and spike thresholds react to your route volume in the [event-count anomaly calculator](/calculator?mode=counts).",
+        ],
+      },
+    ],
+  },
+  {
+    slug: "error-tracking-vs-business-event-anomaly-alerts",
+    title:
+      "Error tracking vs. business-event anomaly alerts: closing the silent-failure blind spot",
+    shortTitle: "Error tracking vs. event alerts",
+    description:
+      "Compare exception tracking against Welford/Poisson business-event anomaly monitoring to see why error dashboards stay green when signups, OAuth callbacks, or checkouts drop to zero.",
+    category: "Silent failures",
+    calculatorMode: "conversion",
+    datePublished: guidesLastmod,
+    intro: [
+      "Error tracking tools are built to capture loud failures: uncaught exceptions, rejected promises, and HTTP 500 stack traces. They are essential for debugging crashes, but they have a fundamental blind spot: they cannot alert you about events that never happened.",
+      "When an OAuth redirect URI breaks after a domain change, a form validation rule rejects valid inputs with HTTP 400, or a billing webhook secret expires, your error tracker stays completely green while signups and checkouts drop to zero. Pairing exception monitoring with statistical business-event anomaly alerts closes that gap.",
+    ],
+    sections: [
+      {
+        heading: "1. What error tracking catches vs. what it misses",
+        paragraphs: [
+          "Most production revenue leaks look like normal handled responses to an exception monitor. Comparing both signals makes the blind spot obvious:",
+        ],
+        bullets: [
+          "Error tracking catches: uncaught TypeScript exceptions, database connection crashes, HTTP 500 spikes, and client runtime throws.",
+          "Error tracking misses: OAuth callback loops returning 302, expired third-party API tokens handled with a graceful fallback, disabled submit buttons, stalled background workers, and checkout conversion drops caused by a misconfigured price or feature flag.",
+          "Business-event anomaly alerts catch: missing positive completions (`signup_completed`, `oauth_completed`, `checkout_completed`), silent rolling drops over `2h`/`6h`/`24h`, and funnel conversion collapses even when traffic is growing.",
+        ],
+      },
+      {
+        heading: "2. How Welford/Poisson and conversionDrop close the gap",
+        paragraphs: [
+          "Anomalisa tracks positive outcome events in hourly UTC buckets with decaying Welford baselines (`statsDecay = 0.98`) and two complementary layers:",
+        ],
+        bullets: [
+          "Volume layer (`totalCount` and `percentageDrop`): runs exact two-sided Poisson tail checks (`p < 1e-3`) for steady counts, switches to `3 sigma` when overdispersed, and checks rolling `2h`, `6h`, and `24h` drops against the prior 3 to 6 days so silent outages alert even when `actual = 0`.",
+          "Funnel layer (`conversionDrop`): automatically pairs coupled daily user events such as `oauth_started -> oauth_completed` or `checkout_started -> checkout_completed` when both include an opaque `userId`. Alerts require at least an 8 percentage-point absolute and 10% relative drop (`z <= -3.0`) with day-level dispersion and repeat-user clustering so sticky users do not cause false alarms.",
+          "Client crash layer (`captureClientErrors`): listens to browser `error` and `unhandledrejection` events while filtering extensions, bots, and aborted fetches so you still catch frontend breakages in the same stream.",
+        ],
+      },
+      {
+        heading: "3. Pair browser error capture with business-event funnels",
+        paragraphs: [
+          "Keep your existing stack-trace workflow for debugging crashes, and add a thin business-event layer on your critical user transitions. You can inspect both client error spikes and conversion drops via `/app` or `getAnomalies` using your owner session `authToken`.",
+        ],
+        codes: [
+          {
+            label: "src/pairedMonitoring.ts",
+            content:
+              `import { captureClientErrors, getAnomalies, sendEvent } from "anomalisa";
+
+const token = process.env.ANOMALISA_TOKEN ?? "";
+
+export const initBrowserErrors = (userId?: string) => {
+  if (!token) return;
+  captureClientErrors({ token, ...(userId ? { userId } : {}) });
+};
+
+export const trackOAuthStart = (userId: string) =>
+  token
+    ? sendEvent({ token, eventName: "oauth_started", userId }).catch(() => {})
+    : Promise.resolve();
+
+export const trackOAuthComplete = (userId: string) =>
+  token
+    ? sendEvent({ token, eventName: "oauth_completed", userId }).catch(() => {})
+    : Promise.resolve();
+
+export const fetchBusinessAndErrorAlerts = async (authToken: string) => {
+  const { anomalies } = await getAnomalies({ token, authToken });
+  return {
+    funnelDrops: anomalies.filter((item) => item.metric === "conversionDrop"),
+    silentVolumeDrops: anomalies.filter(
+      (item) => item.metric === "percentageDrop",
+    ),
+    clientErrorSpikes: anomalies.filter((item) =>
+      item.eventName === "client_error" ||
+      item.eventName === "unhandled_rejection"
+    ),
+  };
+};`,
+          },
+        ],
+      },
+      {
+        heading: "4. Test your funnel sensitivity before deploying",
+        paragraphs: [
+          "Paste two weeks of daily `exposures,conversions` data from your signup, OAuth, or checkout flow into the [conversion-drop calculator](/calculator?mode=conversion) to see how two-way dispersion separates real conversion regressions from normal repeat-user variance.",
         ],
       },
     ],

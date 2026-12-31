@@ -63,7 +63,7 @@ Deno.test("README.md mentions conversionDrop and does not point to missing webho
   assertFalse(readme.toLowerCase().includes("missing webhook"));
 });
 
-Deno.test("web/docs.html links to all 11 framework, problem, and use-case guides", async () => {
+Deno.test("web/docs.html links to all 14 framework, problem, and use-case guides", async () => {
   const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
   assertStringIncludes(html, "Framework &amp; use-case guides");
   [
@@ -79,6 +79,9 @@ Deno.test("web/docs.html links to all 11 framework, problem, and use-case guides
     "/guides/silent-conversion-drop-alerts",
     "/guides/lightweight-anomaly-detection-without-prometheus",
     "/guides/welford-poisson-anomaly-detection-typescript",
+    "/guides/api-abuse-retry-loop-detection",
+    "/guides/vercel-serverless-event-monitoring",
+    "/guides/error-tracking-vs-business-event-anomaly-alerts",
   ].forEach((href) => assertStringIncludes(html, `href="${href}"`));
 });
 

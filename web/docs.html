@@ -43,73 +43,86 @@
       content="anomalisa: a sparkline spiking above its 3σ/3.5σ and Poisson thresholds"
     />
     <script>
-    if (
-      !navigator.webdriver &&
-      !/HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium/i.test(
-        navigator.userAgent || "",
-      )
-    ) {
-      !function (t, e) {
-        var o, n, p, r;
-        e.__SV || (window.posthog = e,
-          e._i = [],
-          e.init = function (i, s, a) {
-            function g(t, e) {
-              var o = e.split(".");
-              2 == o.length && (t = t[o[0]], e = o[1]),
-                t[e] = function () {
-                  t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
-                };
+    (function () {
+      var ua = navigator.userAgent || "";
+      var chromeMatch = ua.match(/Chrome\/(\d+)/);
+      var isStaleChrome = Boolean(chromeMatch && Number(chromeMatch[1]) < 115);
+      var isLinuxDesktop = /Linux/i.test(ua) && !/Android/i.test(ua);
+      var scr = window.screen;
+      var isHeadlessViewport = isLinuxDesktop && (
+        (window.innerWidth === 800 && window.innerHeight === 600) ||
+        Boolean(scr && scr.width === 800 && scr.height === 600)
+      );
+      if (
+        !navigator.webdriver &&
+        !isStaleChrome &&
+        !isHeadlessViewport &&
+        !/HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium|PhantomJS|Lighthouse/i.test(
+          ua,
+        )
+      ) {
+        !function (t, e) {
+          var o, n, p, r;
+          e.__SV || (window.posthog = e,
+            e._i = [],
+            e.init = function (i, s, a) {
+              function g(t, e) {
+                var o = e.split(".");
+                2 == o.length && (t = t[o[0]], e = o[1]),
+                  t[e] = function () {
+                    t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+                  };
+              }
+              (p = t.createElement("script")).type = "text/javascript",
+                p.crossOrigin = "anonymous",
+                p.async = !0,
+                p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
+                  "/static/array.js",
+                (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
+              var u = e;
+              for (
+                void 0 !== a ? u = e[a] = [] : a = "posthog",
+                  u.people = u.people || [],
+                  u.toString = function (t) {
+                    var e = "posthog";
+                    return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
+                  },
+                  u.people.toString = function () {
+                    return u.toString(1) + ".people (stub)";
+                  },
+                  o =
+                    "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
+                      .split(" "),
+                  n = 0;
+                n < o.length;
+                n++
+              ) g(u, o[n]);
+              e._i.push([i, s, a]);
+            },
+            e.__SV = 1);
+        }(document, window.posthog || []);
+        window.posthog.init("phc_rjtFQTqewBSkcMXu7VwMPjzojSSLdxygumxwrxDcZVaU", {
+          api_host: "https://us.i.posthog.com",
+          person_profiles: "identified_only",
+          capture_pageview: true,
+          capture_exceptions: true,
+          before_send: function (event) {
+            if (event && event.event === "$exception") {
+              var msg = (event.properties && event.properties.$exception_message) || "";
+              if (
+                msg.includes("ResizeObserver") || msg.includes("Script error.") ||
+                msg.includes("chrome-extension://") ||
+                msg.includes("moz-extension://") ||
+                msg.includes("Object Not Found Matching Id")
+              ) {
+                return null;
+              }
             }
-            (p = t.createElement("script")).type = "text/javascript",
-              p.crossOrigin = "anonymous",
-              p.async = !0,
-              p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") +
-                "/static/array.js",
-              (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
-            var u = e;
-            for (
-              void 0 !== a ? u = e[a] = [] : a = "posthog",
-                u.people = u.people || [],
-                u.toString = function (t) {
-                  var e = "posthog";
-                  return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
-                },
-                u.people.toString = function () {
-                  return u.toString(1) + ".people (stub)";
-                },
-                o =
-                  "init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId"
-                    .split(" "),
-                n = 0;
-              n < o.length;
-              n++
-            ) g(u, o[n]);
-            e._i.push([i, s, a]);
+            return event;
           },
-          e.__SV = 1);
-      }(document, window.posthog || []);
-      window.posthog.init("phc_rjtFQTqewBSkcMXu7VwMPjzojSSLdxygumxwrxDcZVaU", {
-        api_host: "https://us.i.posthog.com",
-        person_profiles: "identified_only",
-        capture_pageview: true,
-        capture_exceptions: true,
-        before_send: function (event) {
-          if (event && event.event === "$exception") {
-            var msg = (event.properties && event.properties.$exception_message) || "";
-            if (
-              msg.includes("ResizeObserver") || msg.includes("Script error.") ||
-              msg.includes("chrome-extension://") ||
-              msg.includes("moz-extension://") ||
-              msg.includes("Object Not Found Matching Id")
-            ) {
-              return null;
-            }
-          }
-          return event;
-        },
-      });
-    }
+        });
+      }
+    })();
     </script>
     <style>
     * {
@@ -370,7 +383,7 @@
           <a href="/">Home</a>
           <a href="/calculator">Calculator</a>
           <a href="/guides">Guides</a>
-          <a href="/app">Dashboard</a>
+          <a href="/app?from=docs&amp;cta=nav" data-docs-cta="nav">Dashboard</a>
         </nav>
       </header>
 
@@ -382,7 +395,7 @@
         </p>
 
         <div class="docs-cta-bar">
-          <a class="docs-cta-primary" href="/app?from=docs"
+          <a class="docs-cta-primary" href="/app?from=docs&amp;cta=app"
             data-docs-cta="app">Get a free project token</a>
           <a class="docs-cta-secondary" href="/calculator"
             data-docs-cta="calculator">Try anomaly calculator</a>
@@ -430,7 +443,7 @@
             <tr>
               <td><code>token</code></td>
               <td>string</td>
-              <td>Your project token from the <a href="/app">dashboard</a></td>
+              <td>Your project token from the <a href="/app?from=docs&amp;cta=send_event" data-docs-cta="send_event">dashboard</a></td>
             </tr>
             <tr>
               <td><code>userId</code></td>
@@ -492,7 +505,7 @@
             <tr>
               <td><code>token</code></td>
               <td>string</td>
-              <td>Your project token from the <a href="/app">dashboard</a></td>
+              <td>Your project token from the <a href="/app?from=docs&amp;cta=send_events" data-docs-cta="send_events">dashboard</a></td>
             </tr>
             <tr>
               <td><code>events</code></td>
@@ -539,7 +552,7 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
             <tr>
               <td><code>token</code></td>
               <td>string</td>
-              <td>Your project token from the <a href="/app">dashboard</a></td>
+              <td>Your project token from the <a href="/app?from=docs&amp;cta=batcher" data-docs-cta="batcher">dashboard</a></td>
             </tr>
             <tr>
               <td><code>flushIntervalMs</code></td>
@@ -572,7 +585,7 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
         <h2>getAnomalies</h2>
         <p>
         Fetches all detected anomalies for a project (kept for 30 days). You can
-        view anomalies directly in the <a href="/app">dashboard</a>, or call
+        view anomalies directly in the <a href="/app?from=docs&amp;cta=get_anomalies_intro" data-docs-cta="get_anomalies_intro">dashboard</a>, or call
         this endpoint programmatically with your project owner session
         <code>authToken</code> (sent as
         <code>Authorization: Bearer &lt;authToken&gt;</code>; omitting it
@@ -594,7 +607,7 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
             <tr>
               <td><code>token</code></td>
               <td>string</td>
-              <td>Your project token from the <a href="/app">dashboard</a></td>
+              <td>Your project token from the <a href="/app?from=docs&amp;cta=get_anomalies" data-docs-cta="get_anomalies">dashboard</a></td>
             </tr>
             <tr>
               <td><code>authToken</code></td>
@@ -695,7 +708,7 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
             <tr>
               <td><code>token</code></td>
               <td>string</td>
-              <td>Your project token from the <a href="/app">dashboard</a></td>
+              <td>Your project token from the <a href="/app?from=docs&amp;cta=get_event_counts" data-docs-cta="get_event_counts">dashboard</a></td>
             </tr>
             <tr>
               <td><code>authToken</code></td>
@@ -739,7 +752,7 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
             <tr>
               <td><code>token</code></td>
               <td>string</td>
-              <td>Your project token from the <a href="/app">dashboard</a></td>
+              <td>Your project token from the <a href="/app?from=docs&amp;cta=capture_client_errors" data-docs-cta="capture_client_errors">dashboard</a></td>
             </tr>
             <tr>
               <td><code>userId</code></td>
@@ -984,7 +997,7 @@ deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
         <div class="footer-links">
           <a href="/calculator">Calculator</a>
           <a href="/guides">Guides</a>
-          <a href="/app">Dashboard</a>
+          <a href="/app?from=docs&amp;cta=footer" data-docs-cta="footer">Dashboard</a>
           <a href="https://github.com/uriva/anomalisa" target="_blank"
           >GitHub</a>
           <a href="https://www.npmjs.com/package/anomalisa"
@@ -1089,9 +1102,13 @@ deno run --allow-net --allow-env --allow-read src/server.ts</code></pre>
     document.querySelectorAll("[data-docs-cta]").forEach((link) => {
       link.addEventListener("click", () => {
         const href = link.getAttribute("href") ?? "";
+        const cta = link.dataset.docsCta ?? href;
         window.posthog?.capture("cta_clicked", {
+          surface: "docs",
+          page: "docs",
           source: "docs",
-          target: link.dataset.docsCta ?? href,
+          cta,
+          target: cta,
           href,
           path: window.location.pathname,
         });

@@ -209,14 +209,15 @@ Deno.test("renderGuidePage emits TechArticle with image, BreadcrumbList, twitter
       `Expected one copy button per code block on ${guide.slug}`,
     );
     assertStringIncludes(html, "guide_snippet_copied");
-    assertStringIncludes(html, "guide_cta_clicked");
+    assertStringIncludes(html, '"cta_clicked"');
+    assertEquals(html.includes("guide_cta_clicked"), false);
     assertStringIncludes(
       html,
       `href="/calculator?mode=${guide.calculatorMode}"`,
     );
     assertStringIncludes(
       html,
-      `href="/app?from=guide&amp;slug=${guide.slug}"`,
+      `href="/app?from=guide&amp;slug=${guide.slug}&amp;cta=app"`,
     );
     assertStringIncludes(html, "navigator.webdriver");
     assertStringIncludes(
@@ -338,4 +339,64 @@ Deno.test("guide snippets calling getAnomalies or getEventCounts always include 
   const nodeHtml = renderGuidePage("nodejs-express-fastify") ?? "";
   assertStringIncludes(nodeHtml, "createEventBatcher");
   assertStringIncludes(nodeHtml, "sendEvents");
+});
+
+const extractAnchorTags = (html: string): string[] =>
+  Array.from(html.matchAll(/<a\b[^>]*>/g), (match) => match[0]);
+
+const attrValue = (tag: string, name: string): string | null => {
+  const match = tag.match(new RegExp(`${name}="([^"]*)"`));
+  return match ? match[1] : null;
+};
+
+Deno.test("renderGuideIndex and renderGuidePage attribute every /app link and track cta_clicked with surface and slug", () => {
+  const indexHtml = renderGuideIndex();
+  const indexAppAnchors = extractAnchorTags(indexHtml).filter((tag) =>
+    (attrValue(tag, "href") ?? "").startsWith("/app")
+  );
+  assertEquals(indexAppAnchors.length, 3);
+  assertEquals(indexHtml.includes('href="/app"'), false);
+  assertEquals(
+    indexAppAnchors.map((tag) => attrValue(tag, "data-guide-cta")),
+    ["nav", "app", "footer"],
+  );
+  indexAppAnchors.forEach((tag) => {
+    const rawHref = attrValue(tag, "href") ?? "";
+    const parsed = new URL(rawHref.replaceAll("&amp;", "&"), siteOrigin);
+    assertEquals(parsed.pathname, "/app");
+    assertEquals(parsed.searchParams.get("from"), "guides");
+    assertEquals(
+      parsed.searchParams.get("cta"),
+      attrValue(tag, "data-guide-cta"),
+    );
+    assertEquals(parsed.searchParams.get("slug"), null);
+  });
+  assertStringIncludes(indexHtml, 'surface: "guides"');
+  assertEquals(indexHtml.includes("guide_cta_clicked"), false);
+
+  guides.forEach(({ slug }) => {
+    const html = renderGuidePage(slug) ?? "";
+    const appAnchors = extractAnchorTags(html).filter((tag) =>
+      (attrValue(tag, "href") ?? "").startsWith("/app")
+    );
+    assertEquals(appAnchors.length, 3, `Expected 3 /app links on ${slug}`);
+    assertEquals(html.includes('href="/app"'), false);
+    assertEquals(
+      appAnchors.map((tag) => attrValue(tag, "data-guide-cta")),
+      ["nav", "app", "footer"],
+    );
+    appAnchors.forEach((tag) => {
+      const rawHref = attrValue(tag, "href") ?? "";
+      const parsed = new URL(rawHref.replaceAll("&amp;", "&"), siteOrigin);
+      assertEquals(parsed.pathname, "/app");
+      assertEquals(parsed.searchParams.get("from"), "guide");
+      assertEquals(parsed.searchParams.get("slug"), slug);
+      assertEquals(
+        parsed.searchParams.get("cta"),
+        attrValue(tag, "data-guide-cta"),
+      );
+    });
+    assertStringIncludes(html, 'surface: "guide"');
+    assertStringIncludes(html, `slug: "${slug}"`);
+  });
 });

@@ -1842,12 +1842,26 @@ const orgEntity: OrganizationJsonLd = {
   url: siteOrigin,
 };
 
-const guideCtaScript = `<script>
-    document.querySelectorAll(".cta-box a").forEach((link) => {
+const guideAppHref = (cta: string, slug?: string) =>
+  slug
+    ? `/app?from=guide&slug=${encodeURIComponent(slug)}&cta=${
+      encodeURIComponent(cta)
+    }`
+    : `/app?from=guides&cta=${encodeURIComponent(cta)}`;
+
+const renderGuideCtaScript = (slug?: string) => {
+  const surface = slug ? "guide" : "guides";
+  const slugProp = slug ? `\n          slug: ${JSON.stringify(slug)},` : "";
+  return `<script>
+    document.querySelectorAll("[data-guide-cta]").forEach((link) => {
       link.addEventListener("click", () => {
         const href = link.getAttribute("href") ?? "";
-        window.posthog?.capture("guide_cta_clicked", {
-          target: link.dataset.guideCta ?? href,
+        const cta = link.dataset.guideCta ?? href;
+        window.posthog?.capture("cta_clicked", {
+          surface: ${JSON.stringify(surface)},
+          page: ${JSON.stringify(surface)},${slugProp}
+          cta,
+          target: cta,
           href,
           path: window.location.pathname,
         });
@@ -1882,6 +1896,7 @@ const guideCtaScript = `<script>
       });
     });
     </script>`;
+};
 
 const renderCtaBox = ({
   heading,
@@ -1922,6 +1937,7 @@ const renderShell = ({
   canonicalUrl,
   ogType,
   jsonLd = [],
+  slug,
   body,
 }: {
   title: string;
@@ -1929,6 +1945,7 @@ const renderShell = ({
   canonicalUrl: string;
   ogType: "website" | "article";
   jsonLd?: JsonLdBlock[];
+  slug?: string;
   body: string;
 }) =>
   `<!DOCTYPE html>
@@ -1967,7 +1984,9 @@ const renderShell = ({
         <a href="/calculator">Calculator</a>
         <a href="/guides">Guides</a>
         <a href="/docs">Docs</a>
-        <a href="/app">Dashboard</a>
+        <a href="${
+    escapeHtml(guideAppHref("nav", slug))
+  }" data-guide-cta="nav">Dashboard</a>
       </nav>
     </header>
     <main>
@@ -1980,13 +1999,15 @@ ${body}
         <a href="/calculator">Calculator</a>
         <a href="/guides">Guides</a>
         <a href="/docs">Docs</a>
-        <a href="/app">Dashboard</a>
+        <a href="${
+    escapeHtml(guideAppHref("footer", slug))
+  }" data-guide-cta="footer">Dashboard</a>
         <a href="/privacy">Privacy</a>
         <a href="/terms">Terms</a>
       </div>
     </footer>
   </div>
-  ${guideCtaScript}
+  ${renderGuideCtaScript(slug)}
 </body>
 </html>`;
 
@@ -2043,7 +2064,7 @@ ${
         heading: "Ready to monitor your first event stream?",
         description:
           "Create a free project for a token, send events with `sendEvent`, and get emailed when baselines break.",
-        appHref: "/app?from=guides",
+        appHref: guideAppHref("app"),
         calculatorHref: "/calculator",
       })
     }`,
@@ -2105,6 +2126,7 @@ export const renderGuidePage = (slug: string): string | null => {
     canonicalUrl,
     ogType: "article",
     jsonLd: [articleJsonLd, breadcrumbJsonLd],
+    slug: guide.slug,
     body: `      <div class="category">${escapeHtml(guide.category)}</div>
       <h1>${escapeHtml(guide.title)}</h1>
       ${guide.intro.map((p) => `<p>${renderRichText(p)}</p>`).join("\n")}
@@ -2114,7 +2136,7 @@ ${
         heading: "Start catching anomalies in minutes",
         description:
           "Get a project token from the dashboard, install `anomalisa`, and let decaying baselines handle the thresholds.",
-        appHref: `/app?from=guide&slug=${guide.slug}`,
+        appHref: guideAppHref("app", guide.slug),
         calculatorHref: `/calculator?mode=${guide.calculatorMode}`,
       })
     }

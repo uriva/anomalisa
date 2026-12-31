@@ -1913,10 +1913,12 @@ const clientScript = () =>
       if (shouldTrack) trackRun("conversion", r.adjustedAlert ? "alert" : falseAlarmPrevented ? "false_alarm_prevented" : "quiet", r.rows.length);
     };
 
+    const buildAppCtaHref = (cta) =>
+      "/app?from=calculator&mode=" + state.mode + (cta ? "&cta=" + encodeURIComponent(cta) : "");
+
     const syncAppCtaLinks = () => {
-      const href = "/app?from=calculator&mode=" + state.mode;
       document.querySelectorAll("[data-calc-app-cta]").forEach((link) => {
-        link.setAttribute("href", href);
+        link.setAttribute("href", buildAppCtaHref(link.dataset.calcCta || ""));
       });
     };
 
@@ -2041,21 +2043,19 @@ const clientScript = () =>
 
     document.querySelectorAll("[data-calc-cta]").forEach((link) => {
       link.addEventListener("click", () => {
-        window.posthog?.capture("calculator_cta_clicked", {
-          target: link.dataset.calcCta || "",
-          href: link.getAttribute("href") || "",
-          mode: state.mode,
-        });
-      });
-    });
-
-    document.querySelectorAll("[data-calc-app-cta]").forEach((link) => {
-      link.addEventListener("click", () => {
-        link.setAttribute("href", "/app?from=calculator&mode=" + state.mode);
+        const cta = link.dataset.calcCta || "";
+        const isAppCta = link.hasAttribute("data-calc-app-cta");
+        if (isAppCta) {
+          link.setAttribute("href", buildAppCtaHref(cta));
+        }
+        const href = link.getAttribute("href") || "";
         window.posthog?.capture("cta_clicked", {
+          surface: "calculator",
           page: "calculator",
+          cta,
           mode: state.mode,
-          target: "/app",
+          target: isAppCta ? "/app" : href,
+          href,
         });
       });
     });
@@ -2208,7 +2208,7 @@ export const renderCalculatorPage = (): string => {
         <a href="/calculator" class="nav-link" aria-current="page">Calculator</a>
         <a href="/guides" class="nav-link">Guides</a>
         <a href="/docs" class="nav-link">Docs</a>
-        <a href="/app?from=calculator&mode=counts" class="nav-cta" data-calc-app-cta="true">Open App</a>
+        <a href="/app?from=calculator&amp;mode=counts&amp;cta=nav" class="nav-cta" data-calc-cta="nav" data-calc-app-cta="true">Open App</a>
       </nav>
     </div>
   </header>
@@ -2296,7 +2296,7 @@ export const renderCalculatorPage = (): string => {
           <div class="inline-cta">
             <p><strong>Automate this check on your live event stream</strong>, free for 100,000 events/month.</p>
             <div class="cta-actions">
-              <a href="/app?from=calculator&mode=counts" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
+              <a href="/app?from=calculator&amp;mode=counts&amp;cta=inline-app" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
               <a href="/docs" class="btn btn-secondary" data-calc-cta="inline-docs">Read docs</a>
             </div>
           </div>
@@ -2373,7 +2373,7 @@ export const renderCalculatorPage = (): string => {
           <div class="inline-cta">
             <p><strong>Automate this check on your live event stream</strong>, free for 100,000 events/month.</p>
             <div class="cta-actions">
-              <a href="/app?from=calculator&mode=counts" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
+              <a href="/app?from=calculator&amp;mode=counts&amp;cta=inline-app" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
               <a href="/docs" class="btn btn-secondary" data-calc-cta="inline-docs">Read docs</a>
             </div>
           </div>
@@ -2387,7 +2387,7 @@ export const renderCalculatorPage = (): string => {
         Send events with one function call. Anomalisa learns baselines automatically, filters sticky-user noise, and emails you when something actually breaks.
       </p>
       <div class="cta-actions">
-        <a href="/app?from=calculator&mode=counts" class="btn btn-primary" data-calc-cta="bottom-app" data-calc-app-cta="true">Create free project</a>
+        <a href="/app?from=calculator&amp;mode=counts&amp;cta=bottom-app" class="btn btn-primary" data-calc-cta="bottom-app" data-calc-app-cta="true">Create free project</a>
         <a href="/docs" class="btn btn-secondary" data-calc-cta="bottom-docs">Read API docs</a>
       </div>
     </section>
@@ -2399,7 +2399,7 @@ export const renderCalculatorPage = (): string => {
         <a href="/calculator">Calculator</a>
         <a href="/guides">Guides</a>
         <a href="/docs">Docs</a>
-        <a href="/app?from=calculator&mode=counts" data-calc-app-cta="true">Dashboard</a>
+        <a href="/app?from=calculator&amp;mode=counts&amp;cta=footer" data-calc-cta="footer" data-calc-app-cta="true">Dashboard</a>
         <a href="/privacy">Privacy</a>
         <a href="/terms">Terms</a>
       </div>

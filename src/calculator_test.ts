@@ -253,16 +253,22 @@ Deno.test("GET and HEAD /calculator serve 200 SEO-ready page with valid JSON-LD,
     "calculator_mode_switched",
     "calculator_preset_loaded",
     "calculator_share_copied",
-    "calculator_cta_clicked",
     "cta_clicked",
   ].forEach((eventName) => assertStringIncludes(html, eventName));
+  assertFalse(
+    html.includes("calculator_cta_clicked"),
+    "Expected deduplicated single cta_clicked event without calculator_cta_clicked",
+  );
 
   assertStringIncludes(html, "Your data never leaves your browser");
   assertStringIncludes(html, "Copy shareable link");
   assertStringIncludes(html, "100,000 events/month");
-  assertStringIncludes(html, 'href="/app?from=calculator&mode=counts"');
+  assertStringIncludes(
+    html,
+    'href="/app?from=calculator&amp;mode=counts&amp;cta=nav"',
+  );
+  assertStringIncludes(html, 'surface: "calculator"');
   assertStringIncludes(html, 'page: "calculator"');
-  assertStringIncludes(html, 'target: "/app"');
   assertStringIncludes(html, '"/app?from=calculator&mode=" + state.mode');
   assertStringIncludes(html, 'href="/docs"');
   assertStringIncludes(html, "@media (max-width: 680px)");
@@ -308,4 +314,136 @@ Deno.test("sitemap.xml, llms.txt, landing page, and guides link cleanly to /calc
   assertStringIncludes(renderGuideIndex(), 'href="/calculator"');
   const guideHtml = renderGuidePage("conversion-drop-alerts") ?? "";
   assertStringIncludes(guideHtml, 'href="/calculator"');
+});
+
+const extractAnchorTags = (html: string): string[] =>
+  Array.from(html.matchAll(/<a\b[^>]*>/g), (match) => match[0]);
+
+const attrValue = (tag: string, name: string): string | null => {
+  const match = tag.match(new RegExp(`${name}="([^"]*)"`));
+  return match ? match[1] : null;
+};
+
+Deno.test("renderCalculatorPage attributes every /app CTA and fires a single cta_clicked event per click", () => {
+  const html = renderCalculatorPage();
+  const appAnchors = extractAnchorTags(html).filter((tag) =>
+    (attrValue(tag, "href") ?? "").startsWith("/app")
+  );
+  assertEquals(appAnchors.length, 5);
+
+  const expectedCtas = [
+    "nav",
+    "inline-app",
+    "inline-app",
+    "bottom-app",
+    "footer",
+  ];
+  assertEquals(
+    appAnchors.map((tag) => attrValue(tag, "data-calc-cta")),
+    expectedCtas,
+  );
+  appAnchors.forEach((tag, index) => {
+    const rawHref = attrValue(tag, "href") ?? "";
+    const parsed = new URL(rawHref.replaceAll("&amp;", "&"), siteOrigin);
+    assertEquals(parsed.pathname, "/app");
+    assertEquals(parsed.searchParams.get("from"), "calculator");
+    assertEquals(parsed.searchParams.get("mode"), "counts");
+    assertEquals(parsed.searchParams.get("cta"), expectedCtas[index]);
+    assertEquals(attrValue(tag, "data-calc-app-cta"), "true");
+  });
+
+  const ctaListenerMatches = Array.from(
+    html.matchAll(
+      /document\.querySelectorAll\("\[data-calc-(?:app-)?cta\]"\)\.forEach\(\(link\) => \{\s*link\.addEventListener\("click"/g,
+    ),
+  );
+  assertEquals(
+    ctaListenerMatches.length,
+    1,
+    "Expected a single click listener across calculator CTAs",
+  );
+  assertFalse(html.includes("calculator_cta_clicked"));
+
+  const helperMatch = html.match(/const buildAppCtaHref =[\s\S]*?;\n/);
+  const listenerMatch = html.match(
+    /document\.querySelectorAll\("\[data-calc-cta\]"\)[\s\S]*?\}\);\n\s*\}\);\n\s*\}\);/,
+  );
+  assert(helperMatch, "Expected buildAppCtaHref helper");
+  assert(listenerMatch, "Expected [data-calc-cta] click listener");
+
+  const captured: { event: string; props: Record<string, string> }[] = [];
+  const makeFakeLink = (cta: string, initialHref: string, isApp: boolean) => {
+    const attrs: Record<string, string> = {
+      href: initialHref,
+      ...(isApp ? { "data-calc-app-cta": "true" } : {}),
+    };
+    const handlers: (() => void)[] = [];
+    return {
+      dataset: { calcCta: cta },
+      hasAttribute: (k: string) => k in attrs,
+      getAttribute: (k: string) => attrs[k] ?? null,
+      setAttribute: (k: string, v: string) => {
+        attrs[k] = v;
+      },
+      addEventListener: (_event: string, fn: () => void) => {
+        handlers.push(fn);
+      },
+      click: () => handlers.forEach((fn) => fn()),
+    };
+  };
+  const inlineApp = makeFakeLink(
+    "inline-app",
+    "/app?from=calculator&mode=counts&cta=inline-app",
+    true,
+  );
+  const inlineDocs = makeFakeLink("inline-docs", "/docs", false);
+  const fakeWindow = {
+    posthog: {
+      capture: (event: string, props: Record<string, string>) => {
+        captured.push({ event, props });
+      },
+    },
+  };
+  const fakeDocument = {
+    querySelectorAll: (sel: string) =>
+      sel === "[data-calc-cta]" ? [inlineApp, inlineDocs] : [],
+  };
+  const run = new Function(
+    "window",
+    "document",
+    "state",
+    `${helperMatch[0]}\n${listenerMatch[0]}`,
+  );
+  run(fakeWindow, fakeDocument, { mode: "conversion" });
+
+  inlineApp.click();
+  inlineDocs.click();
+  assertEquals(captured, [
+    {
+      event: "cta_clicked",
+      props: {
+        surface: "calculator",
+        page: "calculator",
+        cta: "inline-app",
+        mode: "conversion",
+        target: "/app",
+        href: "/app?from=calculator&mode=conversion&cta=inline-app",
+      },
+    },
+    {
+      event: "cta_clicked",
+      props: {
+        surface: "calculator",
+        page: "calculator",
+        cta: "inline-docs",
+        mode: "conversion",
+        target: "/docs",
+        href: "/docs",
+      },
+    },
+  ]);
+  assertEquals(
+    inlineApp.getAttribute("href"),
+    "/app?from=calculator&mode=conversion&cta=inline-app",
+  );
 });

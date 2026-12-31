@@ -4,6 +4,7 @@ import {
   assertFalse,
   assertStringIncludes,
 } from "@std/assert";
+import { posthogClientScript } from "../src/analytics.ts";
 import { renderCalculatorPage } from "../src/calculator.ts";
 import { guides } from "../src/guides.ts";
 import { httpHandler } from "../src/server.ts";
@@ -24,10 +25,25 @@ const extractPosthogSnippet = (html: string) =>
 
 const runPosthogSnippetWithEnv = (
   scriptSource: string,
-  env: { webdriver: boolean; userAgent: string },
+  env: {
+    webdriver: boolean;
+    userAgent: string;
+    innerWidth?: number;
+    innerHeight?: number;
+    screen?: { width: number; height: number };
+  },
 ): { initialized: boolean; scriptInserted: boolean } => {
   const state = { scriptInserted: false };
-  const fakeWindow: { posthog?: { _i?: { length: number } } } = {};
+  const fakeWindow: {
+    posthog?: { _i?: { length: number } };
+    innerWidth?: number;
+    innerHeight?: number;
+    screen?: { width: number; height: number };
+  } = {
+    innerWidth: env.innerWidth,
+    innerHeight: env.innerHeight,
+    screen: env.screen,
+  };
   const fakeDocument = {
     createElement: () => ({
       type: "",
@@ -44,7 +60,10 @@ const runPosthogSnippetWithEnv = (
     }],
   };
   const run = new Function("window", "document", "navigator", scriptSource);
-  run(fakeWindow, fakeDocument, env);
+  run(fakeWindow, fakeDocument, {
+    webdriver: env.webdriver,
+    userAgent: env.userAgent,
+  });
   const ph = fakeWindow.posthog;
   return {
     initialized: Boolean(ph && Array.isArray(ph._i) && ph._i.length > 0),
@@ -52,7 +71,7 @@ const runPosthogSnippetWithEnv = (
   };
 };
 
-Deno.test("web/index.html, web/app.html, web/docs.html, /calculator, and /guides share the bot/webdriver-guarded PostHog init", async () => {
+Deno.test("web/index.html, web/docs.html, /calculator, and /guides share the tightened PostHog bot guard and web/app.html remains guarded", async () => {
   const [indexHtml, appHtml, docsHtml, guidesRes] = await Promise.all([
     Deno.readTextFile(new URL("./index.html", import.meta.url)),
     Deno.readTextFile(new URL("./app.html", import.meta.url)),
@@ -62,17 +81,24 @@ Deno.test("web/index.html, web/app.html, web/docs.html, /calculator, and /guides
   const calcHtml = renderCalculatorPage();
   const guidesHtml = await guidesRes.text();
 
-  const indexSnippet = extractPosthogSnippet(indexHtml);
-  assertEquals(extractPosthogSnippet(appHtml), indexSnippet);
-  assertEquals(extractPosthogSnippet(docsHtml), indexSnippet);
-  assertEquals(extractPosthogSnippet(calcHtml), indexSnippet);
-  assertEquals(extractPosthogSnippet(guidesHtml), indexSnippet);
+  const expectedSnippet = normalizeWhitespace(posthogClientScript);
+  assertEquals(extractPosthogSnippet(indexHtml), expectedSnippet);
+  assertEquals(extractPosthogSnippet(docsHtml), expectedSnippet);
+  assertEquals(extractPosthogSnippet(calcHtml), expectedSnippet);
+  assertEquals(extractPosthogSnippet(guidesHtml), expectedSnippet);
+
+  const appScriptBody = extractPosthogScriptBlock(appHtml);
+  assertStringIncludes(appScriptBody, "navigator.webdriver");
+  assertStringIncludes(
+    appScriptBody,
+    "HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium",
+  );
 
   const scriptBody = extractPosthogScriptBlock(indexHtml);
   assertStringIncludes(scriptBody, "navigator.webdriver");
   assertStringIncludes(
     scriptBody,
-    "/HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium/i",
+    "HeadlessChrome|bot|crawler|spider|Playwright|Puppeteer|Selenium",
   );
 
   const blockedEnvs = [
@@ -84,6 +110,33 @@ Deno.test("web/index.html, web/app.html, web/docs.html, /calculator, and /guides
     { webdriver: false, userAgent: "Playwright/1.44" },
     { webdriver: false, userAgent: "Puppeteer/22.0" },
     { webdriver: false, userAgent: "Selenium/4.0" },
+    { webdriver: false, userAgent: "Mozilla/5.0 PhantomJS/2.1.1" },
+    { webdriver: false, userAgent: "Mozilla/5.0 Chrome-Lighthouse" },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36",
+    },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36",
+    },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+      innerWidth: 800,
+      innerHeight: 600,
+    },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+      innerWidth: 1280,
+      innerHeight: 720,
+      screen: { width: 800, height: 600 },
+    },
   ];
   blockedEnvs.forEach((env) => {
     const result = runPosthogSnippetWithEnv(scriptBody, env);
@@ -97,12 +150,51 @@ Deno.test("web/index.html, web/app.html, web/docs.html, /calculator, and /guides
     );
   });
 
-  const normalResult = runPosthogSnippetWithEnv(scriptBody, {
-    webdriver: false,
-    userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36",
+  const allowedEnvs = [
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36",
+      innerWidth: 1440,
+      innerHeight: 900,
+    },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36",
+      innerWidth: 1440,
+      innerHeight: 900,
+      screen: { width: 1920, height: 1080 },
+    },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
+      innerWidth: 800,
+      innerHeight: 600,
+    },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+      innerWidth: 1440,
+      innerHeight: 900,
+    },
+    {
+      webdriver: false,
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0",
+      innerWidth: 1440,
+      innerHeight: 900,
+    },
+  ];
+  allowedEnvs.forEach((env) => {
+    assertEquals(
+      runPosthogSnippetWithEnv(scriptBody, env),
+      { initialized: true, scriptInserted: true },
+      `Expected PostHog init allowed for ${JSON.stringify(env)}`,
+    );
   });
-  assertEquals(normalResult, { initialized: true, scriptInserted: true });
 });
 
 Deno.test("web/index.html includes PostHog script with exception capture", async () => {
@@ -202,14 +294,18 @@ Deno.test("GET /guides and /guides/:slug include the PostHog snippet used by /do
       assertStringIncludes(ctaMatch[1], 'data-guide-cta="docs"');
 
       const listenerMatch = html.match(
-        /document\.querySelectorAll\("\.cta-box a"\)[\s\S]*?\}\);/,
+        /document\.querySelectorAll\("\[data-guide-cta\]"\)[\s\S]*?\}\);/,
       );
-      assert(listenerMatch, `Expected .cta-box a click listener on ${path}`);
+      assert(
+        listenerMatch,
+        `Expected [data-guide-cta] click listener on ${path}`,
+      );
       assertStringIncludes(
         listenerMatch[0],
-        'window.posthog?.capture("guide_cta_clicked"',
+        'window.posthog?.capture("cta_clicked"',
       );
-      assertStringIncludes(listenerMatch[0], "target:");
+      assertStringIncludes(listenerMatch[0], "surface:");
+      assertStringIncludes(listenerMatch[0], "cta,");
       assertStringIncludes(listenerMatch[0], "href");
       assertEquals(listenerMatch[0].includes("preventDefault"), false);
     }),

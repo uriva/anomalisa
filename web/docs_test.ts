@@ -135,7 +135,7 @@ Deno.test("web/docs.html includes a semantic h1, sequential headings, and top na
   assert(navMatch, "Expected top <nav> in web/docs.html");
   assertStringIncludes(navMatch[1], 'href="/calculator"');
   assertStringIncludes(navMatch[1], 'href="/guides"');
-  assertStringIncludes(navMatch[1], 'href="/app"');
+  assertStringIncludes(navMatch[1], 'href="/app?from=docs&amp;cta=nav"');
 });
 
 Deno.test("web/docs.html renders semantic pre code blocks with accessible Copy buttons and PostHog capture", async () => {
@@ -175,7 +175,7 @@ Deno.test("web/docs.html renders top CTA bar, detection math, and footer /calcul
     ctaMatch.index !== undefined && ctaMatch.index < installIdx,
     "Expected .docs-cta-bar to appear before <h2>Install</h2>",
   );
-  assertStringIncludes(ctaMatch[1], 'href="/app?from=docs"');
+  assertStringIncludes(ctaMatch[1], 'href="/app?from=docs&amp;cta=app"');
   assertStringIncludes(ctaMatch[1], "Get a free project token");
   assertStringIncludes(ctaMatch[1], 'href="/calculator"');
   assertStringIncludes(ctaMatch[1], 'href="/#playground"');
@@ -297,4 +297,55 @@ Deno.test("scripts/buildNpm.ts and deno.json configure v0.2.1 discoverability ke
     "zero-config",
     "poisson",
   ].forEach((kw) => assertStringIncludes(buildNpm, `"${kw}"`));
+});
+
+const extractAnchorTags = (html: string): string[] =>
+  Array.from(html.matchAll(/<a\b[^>]*>/g), (match) => match[0]);
+
+const attrValue = (tag: string, name: string): string | null => {
+  const match = tag.match(new RegExp(`${name}="([^"]*)"`));
+  return match ? match[1] : null;
+};
+
+Deno.test("web/docs.html attributes every /app link with from=docs and cta and tracks surface=docs", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  const appAnchors = extractAnchorTags(html).filter((tag) =>
+    (attrValue(tag, "href") ?? "").startsWith("/app")
+  );
+  assert(
+    appAnchors.length >= 10,
+    `Expected at least 10 /app links in web/docs.html, found ${appAnchors.length}`,
+  );
+  assertFalse(
+    html.includes('href="/app"'),
+    "Expected zero bare /app links without ?from=docs&cta= attribution",
+  );
+  appAnchors.forEach((tag) => {
+    const rawHref = attrValue(tag, "href") ?? "";
+    const parsed = new URL(
+      rawHref.replaceAll("&amp;", "&"),
+      "https://anomalisa.uriv.me",
+    );
+    const cta = parsed.searchParams.get("cta") ?? "";
+    assertEquals(parsed.pathname, "/app");
+    assertEquals(parsed.searchParams.get("from"), "docs");
+    assert(cta.length > 0, `Missing cta param on ${tag}`);
+    assertEquals(
+      attrValue(tag, "data-docs-cta"),
+      cta,
+      `Expected matching data-docs-cta on ${tag}`,
+    );
+  });
+
+  const listenerMatch = html.match(
+    /document\.querySelectorAll\("\[data-docs-cta\]"\)[\s\S]*?\}\);/,
+  );
+  assert(listenerMatch, "Expected [data-docs-cta] click listener");
+  assertStringIncludes(
+    listenerMatch[0],
+    'window.posthog?.capture("cta_clicked"',
+  );
+  assertStringIncludes(listenerMatch[0], 'surface: "docs"');
+  assertStringIncludes(listenerMatch[0], "cta");
+  assertFalse(listenerMatch[0].includes("preventDefault"));
 });

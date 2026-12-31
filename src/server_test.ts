@@ -243,7 +243,7 @@ Deno.test("GET and HEAD /guides render the guide index", async () => {
   );
   assertStringIncludes(html, 'href="/"');
   assertStringIncludes(html, 'href="/docs"');
-  assertStringIncludes(html, 'href="/app"');
+  assertStringIncludes(html, 'href="/app?from=guides&amp;cta=nav"');
   guideSlugs.forEach((slug) =>
     assertStringIncludes(html, `href="/guides/${slug}"`)
   );
@@ -303,7 +303,10 @@ Deno.test("GET and HEAD /guides/:slug serve complete SEO-ready TechArticle guide
 
       assertStringIncludes(html, 'href="/"');
       assertStringIncludes(html, 'href="/docs"');
-      assertStringIncludes(html, 'href="/app"');
+      assertStringIncludes(
+        html,
+        `href="/app?from=guide&amp;slug=${slug}&amp;cta=nav"`,
+      );
       assertStringIncludes(html, 'href="/guides"');
       guideSlugs
         .filter((other) => other !== slug)

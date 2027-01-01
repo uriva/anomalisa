@@ -207,6 +207,22 @@ export const lookupProjectById = async (
 ): Promise<ProjectWithOwner | null> =>
   cacheGet(idCache, id) ?? await queryProject({ id });
 
+const updateProjectWebhookUrlDb = async (
+  projectId: string,
+  webhookUrl: string,
+): Promise<void> => {
+  await getDb().transact(
+    getDb().tx.projects[projectId].update({ webhookUrl }),
+  );
+  const cached = idCache.get(projectId);
+  if (cached) cacheSet({ ...cached.value, webhookUrl });
+};
+
+export const {
+  inject: injectUpdateProjectWebhookUrl,
+  access: updateProjectWebhookUrl,
+} = context(updateProjectWebhookUrlDb);
+
 export type OwnedProjectError = {
   status: 400 | 401 | 403;
   body: { error: string };

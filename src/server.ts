@@ -30,6 +30,7 @@ import {
 } from "./email.ts";
 import { handleSetupSnippetRequest } from "./setupSnippet.ts";
 import { handleTestAnomalyRequest } from "./testAnomaly.ts";
+import { handleTestWebhookRequest } from "./testWebhook.ts";
 import {
   alreadyProErrorName,
   createBillingPortalSession,
@@ -677,6 +678,11 @@ const handlePost = async (req: Request, url: URL) => {
     return jsonResponse(body, status);
   }
 
+  if (url.pathname === "/api/test-webhook") {
+    const { status, body } = await handleTestWebhookRequest(req, bodyText);
+    return jsonResponse(body, status);
+  }
+
   if (url.pathname === "/api/send-setup-snippet") {
     const { status, body } = await handleSetupSnippetRequest(req, bodyText);
     return jsonResponse(body, status);
@@ -832,9 +838,13 @@ export const drainOutgoingAlertsCron = () =>
           ).catch(logError("send anomaly email"));
           if (project.webhookUrl) {
             const webhookUrl = project.webhookUrl;
-            const webhookOptions = isPro && alertSettings.webhookSecret
-              ? { secret: alertSettings.webhookSecret }
-              : undefined;
+            const webhookOptions = {
+              projectName: project.name,
+              ...(isPro ? { retries: 2 } : {}),
+              ...(isPro && alertSettings.webhookSecret
+                ? { secret: alertSettings.webhookSecret }
+                : {}),
+            };
             await Promise.all(
               anomalies.map((a) =>
                 sendWebhook(webhookUrl, a, webhookOptions).catch(

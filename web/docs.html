@@ -770,14 +770,36 @@ batcher.record(<span class="str">"api_request"</span>, <span class="str">"user-1
           </table>
         </div>
 
-        <h2>Signed Webhooks</h2>
+        <h2>Webhooks (Slack, Discord &amp; Signed JSON)</h2>
         <p>
-        Configure a webhook URL in your project settings to receive anomaly
-        POST payloads with a 5-second request timeout. Pro plans can configure a
-        signing secret to receive an <code>X-Anomalisa-Signature</code> header
-        formatted as <code>t=&lt;unix-seconds&gt;,v1=&lt;hex-hmac-sha256&gt;</code>,
-        computed over <code>`${timestamp}.${rawBody}`</code>. Failed deliveries
-        retry on 5xx and network errors; 4xx responses fail immediately.
+        Configure any public <code>https://</code> webhook URL in your project
+        settings to receive anomaly POST alerts with a 5-second request timeout,
+        and click <strong>Send test webhook</strong> in the
+        <a href="/app?from=docs&amp;cta=webhooks" data-docs-cta="webhooks">dashboard</a>
+        to verify delivery and detected format immediately.
+      </p>
+        <p>
+        <strong>Native Slack &amp; Discord support (no relay server needed):</strong>
+        paste a Slack incoming webhook URL
+        (<code>https://hooks.slack.com/...</code> or
+        <code>https://hooks.gov-slack.com/...</code>) to receive formatted
+        <code>{"text": "..."}</code> messages, or a Discord incoming webhook URL
+        (<code>https://discord.com/api/webhooks/...</code>,
+        <code>discordapp.com</code>, <code>canary.discord.com</code>, or
+        <code>ptb.discord.com</code>) to receive formatted
+        <code>{"content": "..."}</code> messages with project name, event,
+        spike/drop direction, counts, timestamp, and dashboard link.
+      </p>
+        <p>
+        Any other <code>https://</code> URL receives the raw JSON
+        <code>Anomaly</code> payload below. Free plans perform a single delivery
+        attempt; Pro plans automatically retry up to 2 times (500ms initial
+        exponential backoff) on HTTP 5xx and network/timeout errors while
+        failing immediately on HTTP 4xx responses. Pro custom JSON webhooks can
+        also configure a signing secret to receive an
+        <code>X-Anomalisa-Signature</code> header formatted as
+        <code>t=&lt;unix-seconds&gt;,v1=&lt;hex-hmac-sha256&gt;</code>,
+        computed over <code>`${timestamp}.${rawBody}`</code>.
       </p>
         <pre class="code-block" tabindex="0"><code>{
   <span class="str">"projectId"</span>: <span class="str">"abc-123"</span>,

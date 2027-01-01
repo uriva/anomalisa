@@ -1,6 +1,7 @@
 import { assertEquals, assertRejects } from "@std/assert";
 import {
   captureClientErrors,
+  createClient,
   createEventBatcher,
   errorEventNames,
   getAnomalies,
@@ -658,7 +659,10 @@ const signHeader = async (
 };
 
 const withStubbedFetch = async (
-  handler: (input: string | URL | Request, init?: RequestInit) => Promise<Response>,
+  handler: (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => Promise<Response>,
   fn: () => Promise<void>,
 ): Promise<void> => {
   const originalFetch = globalThis.fetch;
@@ -674,7 +678,16 @@ Deno.test("SDK methods use default baseUrl, forward optional authToken, and stri
   const calls: {
     url: string;
     auth: string | null;
-    body: Record<string, unknown>;
+    body: {
+      endpoint: string;
+      payload: {
+        token: string;
+        eventName?: string;
+        userId?: string;
+        count?: number;
+        events?: { eventName: string; userId?: string; count?: number }[];
+      };
+    };
   }[] = [];
 
   await withStubbedFetch(
@@ -961,4 +974,161 @@ Deno.test("sendEvents sends batched events and createEventBatcher coalesces dupl
       },
     },
   });
+});
+
+type AssertTrue<T extends true> = T;
+type IsExact<A, B> = (<T>() => T extends A ? 1 : 2) extends
+  (<T>() => T extends B ? 1 : 2) ? true : false;
+
+Deno.test("createClient preserves EventName union types and delegates all methods", async () => {
+  type AppEvent = "signup" | "checkout_completed" | "api_5xx";
+
+  const typedClient = createClient<AppEvent>({
+    token: "proj-tok",
+    url: "https://selfhosted.example.com///",
+  });
+  const defaultClient = createClient({ token: "default-tok" });
+
+  type _SendEventNameExact = AssertTrue<
+    IsExact<Parameters<typeof typedClient.sendEvent>[0]["eventName"], AppEvent>
+  >;
+  type _SendEventsNameExact = AssertTrue<
+    IsExact<
+      Parameters<typeof typedClient.sendEvents>[0]["events"][number][
+        "eventName"
+      ],
+      AppEvent
+    >
+  >;
+  type _BatcherRecordNameExact = AssertTrue<
+    IsExact<
+      Parameters<ReturnType<typeof typedClient.createEventBatcher>["record"]>[
+        0
+      ],
+      AppEvent
+    >
+  >;
+  type _DefaultEventNameExact = AssertTrue<
+    IsExact<Parameters<typeof defaultClient.sendEvent>[0]["eventName"], string>
+  >;
+  const typeProofs: [
+    _SendEventNameExact,
+    _SendEventsNameExact,
+    _BatcherRecordNameExact,
+    _DefaultEventNameExact,
+  ] = [true, true, true, true];
+  assertEquals(typeProofs, [true, true, true, true]);
+
+  const calls: {
+    url: string;
+    auth: string | null;
+    body: {
+      endpoint: string;
+      payload: {
+        token: string;
+        eventName?: string;
+        userId?: string;
+        count?: number;
+        events?: { eventName: string; userId?: string; count?: number }[];
+      };
+    };
+  }[] = [];
+
+  await withStubbedFetch(
+    (input, init) => {
+      calls.push({
+        url: String(input),
+        auth: new Headers(init?.headers).get("authorization"),
+        body: JSON.parse(String(init?.body ?? "{}")),
+      });
+      return Promise.resolve(
+        new Response(JSON.stringify({ anomalies: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    },
+    async () => {
+      await typedClient.sendEvent({
+        eventName: "checkout_completed",
+        userId: "user-42",
+        count: 2,
+      });
+      await typedClient.sendEvents({
+        events: [
+          { eventName: "signup", userId: "user-42" },
+          { eventName: "api_5xx", count: 3 },
+        ],
+      });
+      const batcher = typedClient.createEventBatcher({
+        flushIntervalMs: 60_000,
+        maxBatchSize: 10,
+      });
+      batcher.record("signup", "user-7");
+      batcher.record("signup", "user-7", 2);
+      await batcher.stop();
+      const { anomalies } = await typedClient.getAnomalies({
+        authToken: "session-abc",
+      });
+      assertEquals(anomalies, []);
+      await defaultClient.sendEvent({ eventName: "any_custom_event" });
+    },
+  );
+
+  assertEquals(calls, [
+    {
+      url: "https://selfhosted.example.com",
+      auth: null,
+      body: {
+        endpoint: "sendEvent",
+        payload: {
+          token: "proj-tok",
+          eventName: "checkout_completed",
+          userId: "user-42",
+          count: 2,
+        },
+      },
+    },
+    {
+      url: "https://selfhosted.example.com",
+      auth: null,
+      body: {
+        endpoint: "sendEvents",
+        payload: {
+          token: "proj-tok",
+          events: [
+            { eventName: "signup", userId: "user-42" },
+            { eventName: "api_5xx", count: 3 },
+          ],
+        },
+      },
+    },
+    {
+      url: "https://selfhosted.example.com",
+      auth: null,
+      body: {
+        endpoint: "sendEvents",
+        payload: {
+          token: "proj-tok",
+          events: [{ eventName: "signup", userId: "user-7", count: 3 }],
+        },
+      },
+    },
+    {
+      url: "https://selfhosted.example.com",
+      auth: "Bearer session-abc",
+      body: {
+        endpoint: "getAnomalies",
+        payload: { token: "proj-tok" },
+      },
+    },
+    {
+      url: "https://anomalisa.uriv.me",
+      auth: null,
+      body: {
+        endpoint: "sendEvent",
+        payload: { token: "default-tok", eventName: "any_custom_event" },
+      },
+    },
+  ]);
 });

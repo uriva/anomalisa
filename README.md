@@ -73,7 +73,24 @@ Or with Deno:
 deno add npm:anomalisa
 ```
 
-Send events from your app:
+Send events from your app with a typed client (`createClient<EventName>`):
+
+```ts
+import { createClient } from "anomalisa";
+
+type AppEvent = "signup" | "purchase" | "api_5xx";
+
+const anomalisa = createClient<AppEvent>({
+  token: process.env.ANOMALISA_TOKEN ?? "",
+});
+
+await anomalisa.sendEvent({
+  eventName: "purchase",
+  userId: "user-123",
+});
+```
+
+Or call the standalone `sendEvent` helper directly:
 
 ```ts
 import { sendEvent } from "anomalisa";
@@ -88,6 +105,23 @@ await sendEvent({
 Get your token by signing up at
 [anomalisa.uriv.me/app](https://anomalisa.uriv.me/app), creating a project, and
 copying the token.
+
+## cli (`npx anomalisa`)
+
+Run local statistical checks with zero install (exits `0` normal, `1` anomaly
+detected, `2` usage/parse error) or send live events from scripts and CI:
+
+```bash
+# Check hourly event counts (Welford + Poisson / 3-sigma)
+npx anomalisa check "46,51,44,49,4"
+npx anomalisa check --json "46,51,44,49,47"
+
+# Check funnel conversion drops (naive vs repeat-user dispersion-adjusted)
+printf "120,18\n115,17\n125,19\n118,3\n" | npx anomalisa check --conversion
+
+# Send a live event (or set ANOMALISA_TOKEN)
+npx anomalisa send --token "your-project-token" --event purchase --user user-123
+```
 
 Or send an event directly over HTTP with `curl`:
 

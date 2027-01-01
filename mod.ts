@@ -208,6 +208,88 @@ export const getEventCounts: (
 ) => Promise<{ events: EventCounts }> = ({ baseUrl, authToken, ...payload }) =>
   client(baseUrl, authToken)({ endpoint: "getEventCounts", payload });
 
+export type TypedSendEventPayload<EventName extends string = string> = {
+  eventName: EventName;
+  userId?: string;
+  count?: number;
+};
+
+export type TypedBatchEventItem<EventName extends string = string> = {
+  eventName: EventName;
+  userId?: string;
+  count?: number;
+};
+
+export type TypedSendEventsPayload<EventName extends string = string> = {
+  events: TypedBatchEventItem<EventName>[];
+};
+
+export type TypedEventBatcher<EventName extends string = string> = {
+  record: (eventName: EventName, userId?: string, count?: number) => void;
+  flush: () => Promise<void>;
+  stop: () => Promise<void>;
+};
+
+export type TypedEventBatcherOptions = Omit<
+  EventBatcherOptions,
+  "token" | "baseUrl"
+>;
+
+export type ClientOptions = {
+  token: string;
+  url?: string;
+  baseUrl?: string;
+  authToken?: string;
+};
+
+export type AnomalisaClient<EventName extends string = string> = {
+  sendEvent: (
+    payload: TypedSendEventPayload<EventName>,
+  ) => Promise<Record<string, never>>;
+  sendEvents: (
+    payload: TypedSendEventsPayload<EventName>,
+  ) => Promise<Record<string, never>>;
+  createEventBatcher: (
+    options?: TypedEventBatcherOptions,
+  ) => TypedEventBatcher<EventName>;
+  getAnomalies: (
+    options?: { authToken?: string },
+  ) => Promise<{ anomalies: Anomaly[] }>;
+};
+
+const resolvedBaseUrlField = (
+  { url, baseUrl }: ClientOptions,
+): { baseUrl?: string } => {
+  const resolved = url ?? baseUrl;
+  return resolved ? { baseUrl: resolved } : {};
+};
+
+export const createClient = <EventName extends string = string>(
+  options: ClientOptions,
+): AnomalisaClient<EventName> => {
+  const baseUrlField = resolvedBaseUrlField(options);
+  return {
+    sendEvent: (payload) =>
+      sendEvent({ token: options.token, ...baseUrlField, ...payload }),
+    sendEvents: (payload) =>
+      sendEvents({ token: options.token, ...baseUrlField, ...payload }),
+    createEventBatcher: (batchOptions) =>
+      createEventBatcher({
+        token: options.token,
+        ...baseUrlField,
+        ...batchOptions,
+      }),
+    getAnomalies: (queryOptions) => {
+      const authToken = queryOptions?.authToken ?? options.authToken;
+      return getAnomalies({
+        token: options.token,
+        ...baseUrlField,
+        ...(authToken ? { authToken } : {}),
+      });
+    },
+  };
+};
+
 const hmacSha256Hex = async (
   secret: string,
   message: string,

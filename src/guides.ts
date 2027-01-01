@@ -1036,26 +1036,27 @@ console.log(recentBuckets);`,
   {
     slug: "slack-discord-pagerduty-webhook-alerts",
     title:
-      "Route signed Anomalisa webhook alerts to Slack, Discord, PagerDuty, and GitHub",
+      "Send Anomalisa anomaly alerts to Slack, Discord, PagerDuty, and GitHub",
     shortTitle: "Slack, Discord & PagerDuty",
     description:
-      "Verify X-Anomalisa-Signature webhooks with verifyWebhookSignature, route anomaly alerts to Slack, Discord, or PagerDuty, and enable automated AI GitHub issue investigation.",
+      "Connect Slack or Discord incoming webhooks directly with no relay server, verify X-Anomalisa-Signature payloads for PagerDuty or custom relays, and enable automated AI GitHub issue investigation.",
     category: "Alert routing",
     calculatorMode: "counts",
     datePublished: "2026-12-28",
     intro: [
-      "Every Anomalisa project sends anomaly alerts by email out of the box, and you can also configure a project webhook URL in `/app` to push every anomaly as JSON to your own endpoint or automation relay.",
-      "On Pro, Anomalisa signs every webhook request with `X-Anomalisa-Signature`, retries failed deliveries automatically, and can open GitHub investigation issues directly when an anomaly looks like a real production bug or outage.",
+      "Every Anomalisa project sends anomaly alerts by email out of the box, and Slack and Discord incoming webhook URLs work directly in `/app` with no relay server needed. Paste your `https://hooks.slack.com/...` or `https://discord.com/api/webhooks/...` URL, click Send test webhook, and alerts arrive formatted for chat immediately.",
+      "For PagerDuty or custom endpoints, Anomalisa POSTs the raw `Anomaly` JSON payload. On Pro, Anomalisa retries failed deliveries on 5xx and network errors, signs custom JSON webhooks with `X-Anomalisa-Signature`, and can open GitHub investigation issues directly when an anomaly looks like a real production bug or outage.",
     ],
     sections: [
       {
-        heading: "1. Understand the webhook payload and signature header",
+        heading: "1. Connect Slack or Discord directly (no relay server)",
         paragraphs: [
-          "Anomalisa sends an HTTP `POST` with `Content-Type: application/json`, a 5-second timeout, and the `Anomaly` object as the JSON body. When a webhook secret is configured on Pro, requests include `X-Anomalisa-Signature: t=<unix_seconds>,v1=<hmac_sha256_hex>` computed over `${timestamp}.${rawBody}` and retry up to 2 times (500ms initial backoff) on non-2xx responses.",
+          'Anomalisa validates that every webhook URL is a public `https://` endpoint and auto-detects the payload format from the URL. Slack incoming webhooks (`hooks.slack.com`, `hooks.gov-slack.com`) receive `{ text: "..." }` messages, and Discord incoming webhooks (`discord.com/api/webhooks/`, `discordapp.com/api/webhooks/`, `canary.discord.com/api/webhooks/`, `ptb.discord.com/api/webhooks/`) receive `{ content: "..." }` messages containing the project name, event name, spike or drop direction, actual vs expected counts, timestamp, and dashboard link.',
+          "Any other `https://` URL receives an HTTP `POST` with `Content-Type: application/json`, a 5-second timeout, and the raw `Anomaly` object below. On Pro, failed deliveries retry up to 2 times (500ms initial backoff) on 5xx and network errors (4xx responses fail immediately), and custom JSON webhooks with a configured secret include `X-Anomalisa-Signature: t=<unix_seconds>,v1=<hmac_sha256_hex>` computed over `${timestamp}.${rawBody}`.",
         ],
         codes: [
           {
-            label: "Sample webhook JSON payload",
+            label: "Sample custom webhook JSON payload",
             content: `{
   "projectId": "proj_123",
   "eventName": "payment_succeeded",
@@ -1071,9 +1072,9 @@ console.log(recentBuckets);`,
       },
       {
         heading:
-          "2. Verify X-Anomalisa-Signature and forward to Slack, Discord, or PagerDuty",
+          "2. Verify X-Anomalisa-Signature for PagerDuty or custom multi-destination relays",
         paragraphs: [
-          "Always verify the raw request body using `verifyWebhookSignature` from `anomalisa` before parsing JSON or dispatching notifications.",
+          "If you want to trigger PagerDuty incidents or fan out a single signed webhook to multiple downstream tools, point your project webhook URL at your own HTTPS endpoint and verify the raw request body using `verifyWebhookSignature` from `anomalisa` before parsing JSON.",
         ],
         codes: [
           {
@@ -1167,7 +1168,7 @@ export const handleAnomalisaWebhook = async (req: Request): Promise<Response> =>
       {
         heading: "4. Test your alert pipeline",
         paragraphs: [
-          "Use the Send test alert button inside `/app` or call `getAnomalies` with your project owner session `authToken` (`Authorization: Bearer <authToken>`) from your deployment pipeline to confirm end-to-end delivery.",
+          "Click Send test webhook in `/app` to send a sample anomaly to your Slack, Discord, or custom webhook URL and confirm the detected format and HTTP status immediately, or call `getAnomalies` with your project owner session `authToken` (`Authorization: Bearer <authToken>`) from your deployment pipeline.",
         ],
         codes: [
           {

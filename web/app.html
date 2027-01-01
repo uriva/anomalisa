@@ -1750,11 +1750,13 @@
       }>
           <summary class="settings-summary"><h2>Webhook</h2></summary>
           <div class="row">
-            <input id="webhook-url" placeholder="https://example.com/webhook" value="${
+            <input id="webhook-url" placeholder="https://hooks.slack.com/... or https://example.com/webhook" value="${
         escapeHtml(project.webhookUrl ?? "")
       }" />
-            <button class="btn-app" id="save-webhook">Save</button>
+            <button class="btn-app" id="save-webhook" type="button">Save</button>
+            <button class="btn-secondary" id="send-test-webhook" type="button">Send test webhook</button>
           </div>
+          <p class="muted" style="margin-bottom:0.4rem">Slack and Discord incoming webhook URLs work directly with no relay server needed.</p>
           <p class="muted" id="webhook-msg"></p>
           <div style="margin-top:0.75rem">
             <div class="row">
@@ -2001,30 +2003,103 @@
         },
       );
 
+      const webhookFormatLabel = (format) =>
+        format === "slack"
+          ? "Slack"
+          : format === "discord"
+          ? "Discord"
+          : "JSON";
+
       document.getElementById("save-webhook").addEventListener(
         "click",
         async () => {
-          const url = document.getElementById("webhook-url").value
-            .trim();
+          const url = document.getElementById("webhook-url").value.trim();
           const msg = document.getElementById("webhook-msg");
+          if (url) {
+            try {
+              const parsed = new URL(url);
+              if (parsed.protocol !== "https:") {
+                msg.textContent =
+                  "Webhook URL must be a valid public https:// URL.";
+                return;
+              }
+            } catch {
+              msg.textContent =
+                "Webhook URL must be a valid public https:// URL.";
+              return;
+            }
+          }
+          msg.textContent = "Saving...";
           try {
-            await db.transact([
-              db.tx.projects[project.id].update({ webhookUrl: url }),
-            ]);
-            project.webhookUrl = url;
+            const res = await fetch("/project-settings", {
+              method: "POST",
+              headers: authHeaders(),
+              body: JSON.stringify({
+                token: project.token,
+                action: "set",
+                webhookUrl: url,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              msg.textContent = data.error || "Failed to save webhook URL";
+              return;
+            }
+            project.webhookUrl = data.webhookUrl ?? url;
             if (window.posthog) {
               window.posthog.capture("webhook_saved", {
                 projectId: project.id,
-                hasWebhook: Boolean(url),
+                hasWebhook: Boolean(project.webhookUrl),
+                format: data.webhookFormat ?? null,
               });
             }
-            msg.textContent = "Saved!";
+            msg.textContent = project.webhookUrl
+              ? `Saved (${webhookFormatLabel(data.webhookFormat)})!`
+              : "Cleared!";
             setTimeout(() => {
-              msg.textContent = "";
-            }, 2000);
+              if (msg.isConnected) msg.textContent = "";
+            }, 2500);
           } catch (e) {
             captureClientError(e, { action: "save_webhook" });
             msg.textContent = e.message;
+          }
+        },
+      );
+
+      document.getElementById("send-test-webhook").addEventListener(
+        "click",
+        async () => {
+          const btn = document.getElementById("send-test-webhook");
+          const msg = document.getElementById("webhook-msg");
+          const url = document.getElementById("webhook-url").value.trim();
+          btn.disabled = true;
+          msg.textContent = "Sending test webhook...";
+          try {
+            const res = await fetch("/api/test-webhook", {
+              method: "POST",
+              headers: authHeaders(),
+              body: JSON.stringify({
+                token: project.token,
+                ...(url ? { webhookUrl: url } : {}),
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ok) {
+              msg.textContent = `Test webhook sent (${
+                webhookFormatLabel(data.format)
+              }, HTTP ${data.status})!`;
+              return;
+            }
+            msg.textContent = data.format
+              ? `Test webhook failed (${webhookFormatLabel(data.format)}${
+                data.status ? `, HTTP ${data.status}` : ""
+              }): ${data.error || "Request failed"}`
+              : data.error || "Failed to send test webhook";
+          } catch (e) {
+            captureClientError(e, { action: "send_test_webhook" });
+            msg.textContent = e.message || "Failed to send test webhook";
+          } finally {
+            if (btn.isConnected) btn.disabled = false;
           }
         },
       );

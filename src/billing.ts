@@ -2,9 +2,14 @@ import { context } from "@uri/inject";
 import { empty, filter, map, nonempty, pipe, reduce } from "gamla";
 import { z } from "zod/v4";
 import { captureServerEvent } from "./analytics.ts";
-import { extractBearerToken, withOwnedProject } from "./db.ts";
+import {
+  extractBearerToken,
+  updateProjectWebhookUrl,
+  withOwnedProject,
+} from "./db.ts";
 export { extractBearerToken };
 import { getTurso, recordAdminNotificationOnce } from "./turso.ts";
+import { validateWebhookUrl } from "./webhook.ts";
 
 export type Plan = "free" | "pro";
 
@@ -900,7 +905,7 @@ export const parseAlertEmails = (raw: string[] | string): string[] => {
 
 const storedAlertEmailsSchema = z.array(z.string());
 
-export const getProjectAlertSettings = async (
+const getProjectAlertSettingsDb = async (
   projectId: string,
 ): Promise<ProjectAlertSettings> => {
   const res = await getTurso().execute({
@@ -917,6 +922,11 @@ export const getProjectAlertSettings = async (
     webhookSecret: String(res.rows[0].webhook_secret ?? ""),
   };
 };
+
+export const {
+  inject: injectGetProjectAlertSettings,
+  access: getProjectAlertSettings,
+} = context(getProjectAlertSettingsDb);
 
 export const saveProjectAlertSettings = async (
   projectId: string,
@@ -946,6 +956,7 @@ const projectSettingsBodySchema = z.discriminatedUnion("action", [
     action: z.literal("set"),
     alertEmails: z.union([z.array(z.string()), z.string()]).optional(),
     webhookSecret: z.string().optional(),
+    webhookUrl: z.string().optional(),
   }),
 ]);
 
@@ -969,15 +980,47 @@ export const handleProjectSettingsRequest = (
         const settings = await getProjectAlertSettings(project.id);
         return { status: 200, body: { ...settings, isPro } };
       }
-      const existing = await getProjectAlertSettings(project.id);
-      const nextEmails = data.alertEmails !== undefined
+      const validatedWebhookUrl = data.webhookUrl !== undefined
+        ? validateWebhookUrl(data.webhookUrl)
+        : null;
+      if (validatedWebhookUrl && !validatedWebhookUrl.valid) {
+        return { status: 400, body: { error: validatedWebhookUrl.error } };
+      }
+      const updatingProAlertSettings = data.alertEmails !== undefined ||
+        data.webhookSecret !== undefined;
+      if (!updatingProAlertSettings && validatedWebhookUrl?.valid) {
+        await updateProjectWebhookUrl(project.id, validatedWebhookUrl.url);
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            webhookUrl: validatedWebhookUrl.url,
+            webhookFormat: validatedWebhookUrl.format,
+            isPro,
+          },
+        };
+      }
+      const submittedEmails = data.alertEmails !== undefined
         ? parseAlertEmails(data.alertEmails)
-        : existing.alertEmails;
-      const nextSecret = data.webhookSecret !== undefined
+        : null;
+      const submittedSecret = data.webhookSecret !== undefined
         ? data.webhookSecret.trim()
-        : existing.webhookSecret;
+        : null;
+      if (
+        !isPro &&
+        ((submittedEmails !== null && nonempty(submittedEmails)) ||
+          Boolean(submittedSecret))
+      ) {
+        return { status: 403, body: { error: proFeatureRequiredError } };
+      }
+      const existing = await getProjectAlertSettings(project.id);
+      const nextEmails = submittedEmails ?? existing.alertEmails;
+      const nextSecret = submittedSecret ?? existing.webhookSecret;
       if (!isPro && (nonempty(nextEmails) || Boolean(nextSecret))) {
         return { status: 403, body: { error: proFeatureRequiredError } };
+      }
+      if (validatedWebhookUrl?.valid) {
+        await updateProjectWebhookUrl(project.id, validatedWebhookUrl.url);
       }
       await saveProjectAlertSettings(project.id, {
         alertEmails: nextEmails,
@@ -989,6 +1032,12 @@ export const handleProjectSettingsRequest = (
           ok: true,
           alertEmails: nextEmails,
           webhookSecret: nextSecret,
+          ...(validatedWebhookUrl?.valid
+            ? {
+              webhookUrl: validatedWebhookUrl.url,
+              webhookFormat: validatedWebhookUrl.format,
+            }
+            : {}),
           isPro,
         },
       };

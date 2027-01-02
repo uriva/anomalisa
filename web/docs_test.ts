@@ -352,3 +352,105 @@ Deno.test("web/docs.html attributes every /app link with from=docs and cta and t
   assertStringIncludes(listenerMatch[0], "cta");
   assertFalse(listenerMatch[0].includes("preventDefault"));
 });
+
+const extractCodeBlocks = (html: string): string[] =>
+  Array.from(
+    html.matchAll(/<pre\s+class="code-block"[^>]*>([\s\S]*?)<\/pre>/g),
+    (match) =>
+      match[1]
+        .replace(/<[^>]+>/g, "")
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">"),
+  );
+
+const parseJsonLdBlocks = (html: string): Record<string, unknown>[] =>
+  Array.from(
+    html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g),
+    (match) => JSON.parse(match[1]),
+  );
+
+Deno.test("web/docs.html documents typed createClient<EventName> and includes it in the SDK import list", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  const codeBlocks = extractCodeBlocks(html);
+  const importBlock = codeBlocks.find((block) =>
+    block.includes('from "anomalisa"') && block.includes("sendEvent")
+  );
+  assert(importBlock, "Expected SDK import snippet in web/docs.html");
+  assertStringIncludes(importBlock, "createClient");
+
+  assertStringIncludes(html, "<h2>createClient</h2>");
+  const typedClientBlock = codeBlocks.find((block) =>
+    block.includes("createClient<") && block.includes("token:")
+  );
+  assert(
+    typedClientBlock,
+    "Expected copyable createClient<EventName>({ token }) snippet in web/docs.html",
+  );
+  assertStringIncludes(typedClientBlock, "sendEvent(");
+  assertStringIncludes(typedClientBlock, "createEventBatcher(");
+});
+
+Deno.test("web/docs.html documents zero-install npx anomalisa CLI commands with copyable code blocks", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  assertStringIncludes(html, "<h2>CLI (npx anomalisa)</h2>");
+  const codeBlocks = extractCodeBlocks(html);
+  assert(
+    codeBlocks.some((block) =>
+      block.includes("npx anomalisa check ") &&
+      !block.includes("--conversion")
+    ),
+    "Expected copyable npx anomalisa check snippet in web/docs.html",
+  );
+  assert(
+    codeBlocks.some((block) =>
+      block.includes("npx anomalisa check --conversion")
+    ),
+    "Expected copyable npx anomalisa check --conversion snippet in web/docs.html",
+  );
+  assert(
+    codeBlocks.some((block) => block.includes("npx anomalisa send")),
+    "Expected copyable npx anomalisa send snippet in web/docs.html",
+  );
+  assertStringIncludes(html, "--json");
+  assertStringIncludes(html, "ANOMALISA_TOKEN");
+  assertStringIncludes(html, "Exit codes");
+});
+
+Deno.test("web/docs.html includes SVG favicon and valid TechArticle + BreadcrumbList JSON-LD", async () => {
+  const html = await Deno.readTextFile(new URL("./docs.html", import.meta.url));
+  assertStringIncludes(html, '<link rel="icon"');
+  assertStringIncludes(html, "data:image/svg+xml");
+
+  const blocks = parseJsonLdBlocks(html);
+  const article = blocks.find((item) => item["@type"] === "TechArticle");
+  assert(article, "Expected TechArticle JSON-LD block in web/docs.html");
+  assertEquals(article["@context"], "https://schema.org");
+  assertEquals(article.url, "https://anomalisa.uriv.me/docs");
+  assertEquals(article.image, "https://anomalisa.uriv.me/og.png");
+  assert(
+    typeof article.headline === "string" && article.headline.length > 0,
+    "Expected non-empty TechArticle headline",
+  );
+  assert(
+    typeof article.description === "string" && article.description.length > 0,
+    "Expected non-empty TechArticle description",
+  );
+
+  const breadcrumb = blocks.find((item) => item["@type"] === "BreadcrumbList");
+  assert(breadcrumb, "Expected BreadcrumbList JSON-LD block in web/docs.html");
+  assertEquals(breadcrumb["@context"], "https://schema.org");
+  assert(Array.isArray(breadcrumb.itemListElement));
+  assertEquals(breadcrumb.itemListElement.length, 2);
+  assertEquals(breadcrumb.itemListElement[0], {
+    "@type": "ListItem",
+    position: 1,
+    name: "Home",
+    item: "https://anomalisa.uriv.me/",
+  });
+  assertEquals(breadcrumb.itemListElement[1], {
+    "@type": "ListItem",
+    position: 2,
+    name: "Docs",
+    item: "https://anomalisa.uriv.me/docs",
+  });
+});

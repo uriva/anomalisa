@@ -38,6 +38,7 @@ Deno.test("cli --help and --version print usage and synced version", async () =>
   assertStringIncludes(helpRes.stdout, "anomalisa check");
   assertStringIncludes(helpRes.stdout, "anomalisa send");
   assertStringIncludes(helpRes.stdout, "--conversion");
+  assertStringIncludes(helpRes.stdout, "--user-spike");
 
   const versionRes = await runCli({
     args: ["--version"],
@@ -264,6 +265,94 @@ Deno.test("cli returns exit code 2 on usage and parse errors", async () => {
     version: cliVersion,
   });
   assertEquals(unknownFlag.exitCode, 2);
+
+  const conflictingFlags = await runCli({
+    args: ["check", "--conversion", "--user-spike", "1,2,1,2,14"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(conflictingFlags.exitCode, 2);
+});
+
+Deno.test("cli check --user-spike runs 3.5-sigma per-user spike detection with --json and exit codes 0/1/2", async () => {
+  const spike = await runCli({
+    args: ["check", "--user-spike", "1,2,1,2,14"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(spike.exitCode, 1);
+  assertEquals(spike.stderr, "");
+  assertStringIncludes(spike.stdout, "ANOMALY");
+  assertStringIncludes(spike.stdout, "spike");
+  assertStringIncludes(spike.stdout, "userSpike (3.5 sigma)");
+
+  const spikeJson = await runCli({
+    args: ["check", "--user-spike", "--json", "1,2,1,2,14"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(spikeJson.exitCode, 1);
+  assertEquals(spikeJson.stderr, "");
+  const parsed = JSON.parse(spikeJson.stdout);
+  assertEquals(parsed.mode, "userSpike");
+  assertEquals(parsed.anomaly, true);
+  assertEquals(parsed.verdict, "spike");
+  assertEquals(parsed.rule, "userSpike (3.5 sigma)");
+  assertEquals(parsed.latest, 14);
+  assert(parsed.zScore > 3.5);
+
+  const normal = await runCli({
+    args: ["check", "--user-spike", "1,2,1,2,2"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(normal.exitCode, 0);
+  assertEquals(normal.stderr, "");
+  assertStringIncludes(normal.stdout, "NORMAL");
+
+  const lowCountGuard = await runCli({
+    args: ["check", "--user-spike"],
+    stdin: fixedStdin("0\n0\n0\n0\n0\n2\n"),
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(lowCountGuard.exitCode, 0);
+
+  const lowMeanGuard4 = await runCli({
+    args: ["check", "--user-spike", "0,0,1,0,0,4"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(lowMeanGuard4.exitCode, 0);
+
+  const lowMeanGuard5 = await runCli({
+    args: ["check", "--user-spike", "0,0,1,0,0,5"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(lowMeanGuard5.exitCode, 1);
+
+  const emptyInput = await runCli({
+    args: ["check", "--user-spike"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(emptyInput.exitCode, 2);
+
+  const badInput = await runCli({
+    args: ["check", "--user-spike", "1,2,nope"],
+    stdin: emptyStdin,
+    env: emptyEnv,
+    version: cliVersion,
+  });
+  assertEquals(badInput.exitCode, 2);
 });
 
 Deno.test("cli send dispatches live event via SDK fetch, supports ANOMALISA_TOKEN, and validates flags", async () => {

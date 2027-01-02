@@ -105,7 +105,8 @@ export const userSpikePresets: CountPreset[] = [
     id: "api-scraper",
     label: "API scraper burst",
     eventName: "search_query",
-    data: "12, 14, 11, 15, 13, 12, 14, 11, 13, 15, 12, 14, 13, 11, 14, 12, 13, 85",
+    data:
+      "12, 14, 11, 15, 13, 12, 14, 11, 13, 15, 12, 14, 13, 11, 14, 12, 13, 85",
   },
   {
     id: "normal-power-user",
@@ -1790,7 +1791,7 @@ const clientScript = () =>
           '// await sendEvent({ token: process.env.ANOMALISA_TOKEN, eventName: ' + JSON.stringify(eventName) + ', userId: req.userId });';
         const vals = parseCounts(els.userSpikeInput.value);
         els.cliSnippet.textContent =
-          'npx anomalisa check ' + JSON.stringify(vals.join(",") || "4,5,3,6,4,48");
+          'npx anomalisa check --user-spike ' + JSON.stringify(vals.join(",") || "4,5,3,6,4,48");
         return;
       }
       els.sdkSnippet.textContent =
@@ -1814,7 +1815,12 @@ const clientScript = () =>
     };
 
     const buildAppCtaHref = (cta) =>
-      "/app?from=calculator&mode=" + state.mode + (cta ? "&cta=" + encodeURIComponent(cta) : "");
+      ((ev) =>
+        "/app?from=calculator&mode=" + state.mode +
+        (cta ? "&cta=" + encodeURIComponent(cta) : "") +
+        (ev ? "&event=" + encodeURIComponent(ev) : ""))(
+        String(state.eventNames?.[state.mode] || "").replace(/[\\r\\n\\t]+/g, " ").trim().slice(0, 120),
+      );
 
     const syncAppCtaLinks = () => {
       document.querySelectorAll("[data-calc-app-cta]").forEach((link) => {
@@ -1887,6 +1893,7 @@ const clientScript = () =>
         els.eventNameInput.value = preset.eventName;
         els.countInput.value = preset.data;
         updatePresetButtons("[data-count-preset]", preset.id);
+        syncAppCtaLinks();
         renderCounts(true);
         window.posthog?.capture("calculator_preset_loaded", { mode: "counts", preset: preset.id });
       });
@@ -1906,6 +1913,7 @@ const clientScript = () =>
         els.convRepeatVal.textContent = preset.repeatMultiplier.toFixed(1) + "x";
         updateWindowButtons();
         updatePresetButtons("[data-conv-preset]", preset.id);
+        syncAppCtaLinks();
         renderConversion(true);
         window.posthog?.capture("calculator_preset_loaded", { mode: "conversion", preset: preset.id });
       });
@@ -1920,6 +1928,7 @@ const clientScript = () =>
         els.eventNameInput.value = preset.eventName;
         els.userSpikeInput.value = preset.data;
         updatePresetButtons("[data-user-spike-preset]", preset.id);
+        syncAppCtaLinks();
         renderUserSpike(true);
         window.posthog?.capture("calculator_preset_loaded", { mode: "userSpike", preset: preset.id });
       });
@@ -1942,6 +1951,7 @@ const clientScript = () =>
 
     els.eventNameInput.addEventListener("input", () => {
       state.eventNames[state.mode] = els.eventNameInput.value;
+      syncAppCtaLinks();
       renderSnippets();
     });
 

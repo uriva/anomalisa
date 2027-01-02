@@ -16,7 +16,7 @@ export const maxSetupSnippetEmailsPerHour = 5;
 
 export type QuickstartStack = "ts" | "nextjs" | "edge" | "batching" | "curl";
 
-export type QuickstartMode = "count" | "conversion";
+export type QuickstartMode = "count" | "conversion" | "userSpike";
 
 const quickstartStackSchema = z.enum([
   "ts",
@@ -44,6 +44,8 @@ const setupSnippetBodySchema = z.object({
   projectToken: z.string().min(1).optional(),
   stack: z.string().optional().catch(undefined),
   mode: z.string().optional().catch(undefined),
+  event: z.string().optional().catch(undefined),
+  eventName: z.string().optional().catch(undefined),
 });
 
 export const normalizeQuickstartStack = (
@@ -55,8 +57,34 @@ export const normalizeQuickstartStack = (
 
 export const normalizeQuickstartMode = (
   raw: string | undefined,
-): QuickstartMode =>
-  raw?.trim().toLowerCase() === "conversion" ? "conversion" : "count";
+): QuickstartMode => {
+  const normalized = raw?.trim().toLowerCase();
+  return normalized === "conversion"
+    ? "conversion"
+    : normalized === "userspike" || normalized === "user-spike" ||
+        normalized === "user_spike"
+    ? "userSpike"
+    : "count";
+};
+
+export const normalizeQuickstartEvent = (
+  raw: string | undefined,
+): string | undefined => {
+  const cleaned = raw?.replace(/[\r\n\t]+/g, " ").trim().slice(0, 120) ?? "";
+  return cleaned.length > 0 ? cleaned : undefined;
+};
+
+const resolveFunnelEvents = (
+  eventName: string | undefined,
+): [string, string] => {
+  const parts = (eventName ?? "")
+    .split(/->|,/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  return parts.length >= 2
+    ? [parts[0], parts[1]]
+    : ["checkout_started", "checkout_completed"];
+};
 
 const parseJsonText = (text: string) => {
   try {
@@ -68,11 +96,19 @@ const parseJsonText = (text: string) => {
 
 const parseSetupSnippetBody = (
   bodyText: string,
-): { token: string; stack: QuickstartStack; mode: QuickstartMode } | null => {
+): {
+  token: string;
+  stack: QuickstartStack;
+  mode: QuickstartMode;
+  eventName?: string;
+} | null => {
   const parsed = setupSnippetBodySchema.safeParse(parseJsonText(bodyText));
   const token = parsed.success
     ? (parsed.data.token ?? parsed.data.projectToken ?? "").trim()
     : "";
+  const eventName = parsed.success
+    ? normalizeQuickstartEvent(parsed.data.event ?? parsed.data.eventName)
+    : undefined;
   return token
     ? {
       token,
@@ -82,6 +118,7 @@ const parseSetupSnippetBody = (
       mode: normalizeQuickstartMode(
         parsed.success ? parsed.data.mode : undefined,
       ),
+      ...(eventName ? { eventName } : {}),
     }
     : null;
 };
@@ -107,32 +144,42 @@ const formatCurlCommand = (body: CurlSnippetBody): string =>
 const buildCurlSnippet = (
   projectToken: string,
   mode: QuickstartMode,
-): string =>
-  mode === "conversion"
-    ? formatCurlCommand({
+  eventName?: string,
+): string => {
+  if (mode === "conversion") {
+    const [startEvent, endEvent] = resolveFunnelEvents(eventName);
+    return formatCurlCommand({
       endpoint: "sendEvents",
       payload: {
         token: projectToken,
         events: [
-          { eventName: "checkout_started", userId: "user-1" },
-          { eventName: "checkout_completed", userId: "user-1" },
+          { eventName: startEvent, userId: "user-1" },
+          { eventName: endEvent, userId: "user-1" },
         ],
       },
-    })
-    : formatCurlCommand({
-      endpoint: "sendEvent",
-      payload: {
-        token: projectToken,
-        userId: "user-1",
-        eventName: "signup",
-      },
     });
+  }
+  const resolvedEvent = normalizeQuickstartEvent(eventName) ??
+    (mode === "userSpike" ? "api_request" : "signup");
+  return formatCurlCommand({
+    endpoint: "sendEvent",
+    payload: {
+      token: projectToken,
+      userId: "user-1",
+      eventName: resolvedEvent,
+    },
+  });
+};
 
 const buildConversionStackSnippet = (
   stack: QuickstartStack,
   projectToken: string,
+  eventName?: string,
 ): string => {
   const tokenJson = JSON.stringify(projectToken);
+  const [startEvent, endEvent] = resolveFunnelEvents(eventName);
+  const startJson = JSON.stringify(startEvent);
+  const endJson = JSON.stringify(endEvent);
   return stack === "nextjs"
     ? `// npm install anomalisa - app/api/checkout/route.ts
 import { NextResponse, after } from "next/server";
@@ -144,7 +191,7 @@ export const POST = async (req: Request) => {
     sendEvent({
       token: ${tokenJson},
       userId,
-      eventName: step === "completed" ? "checkout_completed" : "checkout_started",
+      eventName: step === "completed" ? ${endJson} : ${startJson},
     }).catch(() => {}),
   );
   return NextResponse.json({ ok: true });
@@ -162,7 +209,7 @@ app.post("/api/checkout", async (c) => {
     sendEvent({
       token: ${tokenJson},
       userId,
-      eventName: step === "completed" ? "checkout_completed" : "checkout_started",
+      eventName: step === "completed" ? ${endJson} : ${startJson},
     }).catch(() => {}),
   );
   return c.json({ ok: true });
@@ -178,20 +225,20 @@ const batcher = createEventBatcher({
   flushIntervalMs: 10_000,
 });
 
-batcher.record("checkout_started", "user-1");
-batcher.record("checkout_completed", "user-1");
+batcher.record(${startJson}, "user-1");
+batcher.record(${endJson}, "user-1");
 await batcher.flush();
 
 // Or send paired funnel events in one batch:
 await sendEvents({
   token: ${tokenJson},
   events: [
-    { eventName: "checkout_started", userId: "user-1", count: 1 },
-    { eventName: "checkout_completed", userId: "user-1", count: 1 },
+    { eventName: ${startJson}, userId: "user-1", count: 1 },
+    { eventName: ${endJson}, userId: "user-1", count: 1 },
   ],
 });`
     : stack === "curl"
-    ? buildCurlSnippet(projectToken, "conversion")
+    ? buildCurlSnippet(projectToken, "conversion", eventName)
     : `npm install anomalisa
 
 import { sendEvent } from "anomalisa";
@@ -200,13 +247,90 @@ import { sendEvent } from "anomalisa";
 await sendEvent({
   token: ${tokenJson},
   userId: "user-1",
-  eventName: "checkout_started",
+  eventName: ${startJson},
 });
 
 await sendEvent({
   token: ${tokenJson},
   userId: "user-1",
-  eventName: "checkout_completed",
+  eventName: ${endJson},
+});`;
+};
+
+const buildUserSpikeStackSnippet = (
+  stack: QuickstartStack,
+  projectToken: string,
+  eventName?: string,
+): string => {
+  const tokenJson = JSON.stringify(projectToken);
+  const eventJson = JSON.stringify(
+    normalizeQuickstartEvent(eventName) ?? "api_request",
+  );
+  return stack === "nextjs"
+    ? `// npm install anomalisa - app/api/events/route.ts
+import { NextResponse, after } from "next/server";
+import { sendEvent } from "anomalisa";
+
+export const POST = async (req: Request) => {
+  const { userId } = await req.json();
+  after(() =>
+    sendEvent({
+      token: ${tokenJson},
+      userId,
+      eventName: ${eventJson},
+    }).catch(() => {}),
+  );
+  return NextResponse.json({ ok: true });
+};`
+    : stack === "edge"
+    ? `// npm install anomalisa
+import { Hono } from "hono";
+import { sendEvent } from "anomalisa";
+
+const app = new Hono();
+
+app.post("/api/events", async (c) => {
+  const { userId } = await c.req.json();
+  c.executionCtx.waitUntil(
+    sendEvent({
+      token: ${tokenJson},
+      userId,
+      eventName: ${eventJson},
+    }).catch(() => {}),
+  );
+  return c.json({ ok: true });
+});
+
+export default app;`
+    : stack === "batching"
+    ? `// npm install anomalisa
+import { createEventBatcher, sendEvents } from "anomalisa";
+
+const batcher = createEventBatcher({
+  token: ${tokenJson},
+  flushIntervalMs: 10_000,
+});
+
+// Include userId to coalesce counts per user and flag 3.5-sigma per-user spikes:
+batcher.record(${eventJson}, "user-1");
+await batcher.flush();
+
+// Or send a batch directly:
+await sendEvents({
+  token: ${tokenJson},
+  events: [{ eventName: ${eventJson}, userId: "user-1", count: 1 }],
+});`
+    : stack === "curl"
+    ? buildCurlSnippet(projectToken, "userSpike", eventName)
+    : `npm install anomalisa
+
+import { sendEvent } from "anomalisa";
+
+// Pass userId on every event so Anomalisa detects per-user hourly spikes (3.5 sigma):
+await sendEvent({
+  token: ${tokenJson},
+  userId: "user-1",
+  eventName: ${eventJson},
 });`;
 };
 
@@ -214,11 +338,18 @@ const buildStackSnippet = (
   stack: QuickstartStack,
   projectToken: string,
   mode: QuickstartMode,
+  eventName?: string,
 ): string => {
   if (mode === "conversion") {
-    return buildConversionStackSnippet(stack, projectToken);
+    return buildConversionStackSnippet(stack, projectToken, eventName);
+  }
+  if (mode === "userSpike") {
+    return buildUserSpikeStackSnippet(stack, projectToken, eventName);
   }
   const tokenJson = JSON.stringify(projectToken);
+  const eventJson = JSON.stringify(
+    normalizeQuickstartEvent(eventName) ?? "signup",
+  );
   return stack === "nextjs"
     ? `// npm install anomalisa - app/api/signup/route.ts
 import { NextResponse, after } from "next/server";
@@ -230,7 +361,7 @@ export const POST = async (req: Request) => {
     sendEvent({
       token: ${tokenJson},
       userId,
-      eventName: "signup",
+      eventName: ${eventJson},
     }).catch(() => {}),
   );
   return NextResponse.json({ ok: true });
@@ -247,7 +378,7 @@ app.post("/api/signup", (c) => {
     sendEvent({
       token: ${tokenJson},
       userId: c.req.header("cf-ray") ?? "anon",
-      eventName: "signup",
+      eventName: ${eventJson},
     }).catch(() => {}),
   );
   return c.json({ ok: true });
@@ -263,16 +394,16 @@ const batcher = createEventBatcher({
   flushIntervalMs: 10_000,
 });
 
-batcher.record("signup", "user-1");
+batcher.record(${eventJson}, "user-1");
 await batcher.flush();
 
 // Or send a batch directly:
 await sendEvents({
   token: ${tokenJson},
-  events: [{ eventName: "signup", userId: "user-1", count: 1 }],
+  events: [{ eventName: ${eventJson}, userId: "user-1", count: 1 }],
 });`
     : stack === "curl"
-    ? buildCurlSnippet(projectToken, "count")
+    ? buildCurlSnippet(projectToken, "count", eventName)
     : `npm install anomalisa
 
 import { sendEvent } from "anomalisa";
@@ -280,7 +411,7 @@ import { sendEvent } from "anomalisa";
 await sendEvent({
   token: ${tokenJson},
   userId: "user-1",
-  eventName: "signup",
+  eventName: ${eventJson},
 });`;
 };
 
@@ -289,9 +420,15 @@ export const buildSetupSnippetEmailText = (
   projectToken: string,
   stack: QuickstartStack,
   mode?: QuickstartMode,
+  eventName?: string,
 ): string => {
   const resolvedMode = normalizeQuickstartMode(mode);
-  const primary = buildStackSnippet(stack, projectToken, resolvedMode);
+  const primary = buildStackSnippet(
+    stack,
+    projectToken,
+    resolvedMode,
+    eventName,
+  );
   const label = stackLabels[stack];
   return [
     `Anomalisa setup snippet for ${projectName}`,
@@ -300,6 +437,8 @@ export const buildSetupSnippetEmailText = (
     "",
     resolvedMode === "conversion"
       ? `1. Send paired funnel events (${label}):`
+      : resolvedMode === "userSpike"
+      ? `1. Send events with userId for per-user spike detection (${label}):`
       : `1. Send your first event (${label}):`,
     "",
     primary,
@@ -307,7 +446,7 @@ export const buildSetupSnippetEmailText = (
       "",
       "2. Or test right away with cURL:",
       "",
-      buildCurlSnippet(projectToken, resolvedMode),
+      buildCurlSnippet(projectToken, resolvedMode, eventName),
     ]),
     "",
     `Dashboard: ${siteOrigin}/app`,
@@ -320,13 +459,14 @@ export const buildSetupSnippetEmailHtml = (
   projectToken: string,
   stack: QuickstartStack,
   mode?: QuickstartMode,
+  eventName?: string,
 ): string => {
   const resolvedMode = normalizeQuickstartMode(mode);
   const safeName = escapeHtml(projectName);
   const safeToken = escapeHtml(projectToken);
   const safeLabel = escapeHtml(stackLabels[stack]);
   const safePrimary = escapeHtml(
-    buildStackSnippet(stack, projectToken, resolvedMode),
+    buildStackSnippet(stack, projectToken, resolvedMode, eventName),
   );
   const codeBlockStyle =
     "background-color: #0f172a; color: #e2e8f0; border-radius: 6px; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.5; overflow-x: auto; white-space: pre; margin: 8px 0 16px 0;";
@@ -334,7 +474,7 @@ export const buildSetupSnippetEmailHtml = (
     ? ""
     : `<div style="font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b;">cURL</div>
           <pre style="${codeBlockStyle}">${
-      escapeHtml(buildCurlSnippet(projectToken, resolvedMode))
+      escapeHtml(buildCurlSnippet(projectToken, resolvedMode, eventName))
     }</pre>`;
   return `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 24px;">
@@ -364,6 +504,7 @@ const sendStackSetupSnippetEmail = async (
   projectToken: string,
   stack: QuickstartStack,
   mode: QuickstartMode,
+  eventName?: string,
 ): Promise<Response> => {
   const accountId = Deno.env.get("AGENTMAIL_ACCOUNT_ID") ??
     defaultAgentmailAccountId;
@@ -378,8 +519,20 @@ const sendStackSetupSnippetEmail = async (
       body: JSON.stringify({
         to: [toEmail],
         subject: `[Anomalisa] Setup snippet for ${projectName}`,
-        html: buildSetupSnippetEmailHtml(projectName, projectToken, stack, mode),
-        text: buildSetupSnippetEmailText(projectName, projectToken, stack, mode),
+        html: buildSetupSnippetEmailHtml(
+          projectName,
+          projectToken,
+          stack,
+          mode,
+          eventName,
+        ),
+        text: buildSetupSnippetEmailText(
+          projectName,
+          projectToken,
+          stack,
+          mode,
+          eventName,
+        ),
       }),
     },
   );
@@ -429,6 +582,7 @@ const sendSnippetForOwnedProject = (
   user: AuthenticatedUser,
   stack: QuickstartStack,
   mode: QuickstartMode,
+  eventName?: string,
 ): Promise<SetupSnippetResult> =>
   consumeSetupSnippetQuota(user.id, Date.now())
     .then((allowed): Promise<SetupSnippetResult> =>
@@ -439,13 +593,15 @@ const sendSnippetForOwnedProject = (
           project.token,
           stack,
           mode,
+          eventName,
         )
           .then(() =>
             captureServerEvent(user.email, "setup_snippet_emailed", {
               projectId: project.id,
               projectName: project.name,
               stack,
-              ...(mode === "conversion" ? { mode } : {}),
+              ...(mode !== "count" ? { mode } : {}),
+              ...(eventName ? { eventName } : {}),
             })
           )
           .then(() => ({
@@ -476,5 +632,11 @@ export const handleSetupSnippetRequest = (
     req,
     () => parseSetupSnippetBody(bodyText),
     (project, data, user) =>
-      sendSnippetForOwnedProject(project, user, data.stack, data.mode),
+      sendSnippetForOwnedProject(
+        project,
+        user,
+        data.stack,
+        data.mode,
+        data.eventName,
+      ),
   );

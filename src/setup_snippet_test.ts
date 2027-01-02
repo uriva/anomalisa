@@ -371,9 +371,13 @@ Deno.test("handleSetupSnippetRequest returns 500 when email delivery fails", asy
   assertEquals(analytics, []);
 });
 
-Deno.test("normalizeQuickstartMode validates conversion vs count and defaults to count", () => {
+Deno.test("normalizeQuickstartMode validates conversion, userSpike, and count modes", () => {
   assertEquals(normalizeQuickstartMode("conversion"), "conversion");
   assertEquals(normalizeQuickstartMode("  CONVERSION "), "conversion");
+  assertEquals(normalizeQuickstartMode("userSpike"), "userSpike");
+  assertEquals(normalizeQuickstartMode("user-spike"), "userSpike");
+  assertEquals(normalizeQuickstartMode("user_spike"), "userSpike");
+  assertEquals(normalizeQuickstartMode("  USERSPIKE "), "userSpike");
   assertEquals(normalizeQuickstartMode("count"), "count");
   assertEquals(normalizeQuickstartMode("counts"), "count");
   assertEquals(normalizeQuickstartMode("unknown"), "count");
@@ -483,6 +487,113 @@ Deno.test("POST /api/send-setup-snippet honors mode: conversion in email body an
       projectName: sampleProject.name,
       stack: "ts",
       mode: "conversion",
+    },
+  }]);
+});
+
+Deno.test("buildSetupSnippetEmailText and Html render per-user userId snippets for userSpike and custom event names", () => {
+  const defaultUserSpikeText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-user-1",
+    "ts",
+    "userSpike",
+  );
+  assertStringIncludes(defaultUserSpikeText, "userId");
+  assertStringIncludes(defaultUserSpikeText, '"api_request"');
+  assertStringIncludes(defaultUserSpikeText, "per-user");
+
+  const customUserSpikeText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-user-1",
+    "nextjs",
+    "userSpike",
+    "search_query",
+  );
+  assertStringIncludes(customUserSpikeText, "userId");
+  assertStringIncludes(customUserSpikeText, '"search_query"');
+
+  const customUserSpikeHtml = buildSetupSnippetEmailHtml(
+    "Launchpad",
+    "tok-user-1",
+    "edge",
+    "userSpike",
+    "search_query",
+  );
+  assertStringIncludes(customUserSpikeHtml, "userId");
+  assertStringIncludes(customUserSpikeHtml, "search_query");
+
+  const customBatchingText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-user-1",
+    "batching",
+    "userSpike",
+    "search_query",
+  );
+  assertStringIncludes(customBatchingText, 'batcher.record("search_query"');
+  assertStringIncludes(customBatchingText, "userId");
+
+  const customCountText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-count-1",
+    "ts",
+    "count",
+    "checkout_completed",
+  );
+  assertStringIncludes(customCountText, '"checkout_completed"');
+  assertFalse(customCountText.includes('"signup"'));
+
+  const customConvText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-conv-2",
+    "ts",
+    "conversion",
+    "signup_started -> signup_completed",
+  );
+  assertStringIncludes(customConvText, '"signup_started"');
+  assertStringIncludes(customConvText, '"signup_completed"');
+});
+
+Deno.test("POST /api/send-setup-snippet honors mode: userSpike and event in email body and analytics", async () => {
+  const captured: CapturedEmail[] = [];
+  const analytics: CapturedAnalytics[] = [];
+
+  const res = await pipe(
+    injectCaptureServerEvent(makeAnalyticsRecorder(analytics)),
+    injectVerifyUserToken(stubVerifyUser),
+    injectProjectLookup(stubProjectLookup),
+    injectConsumeSetupSnippetQuota(
+      makeInMemoryQuota(maxSetupSnippetEmailsPerHour),
+    ),
+    injectEmailFetch(makeEmailRecorder(captured)),
+  )(() =>
+    httpHandler(
+      makePostRequest(
+        JSON.stringify({
+          token: sampleProject.token,
+          stack: "ts",
+          mode: "user-spike",
+          event: "search_query",
+        }),
+        ownerBearer,
+      ),
+    )
+  )();
+
+  assertEquals(res.status, 200);
+  await res.body?.cancel();
+  assertEquals(captured.length, 1);
+  assertStringIncludes(captured[0].text, "userId");
+  assertStringIncludes(captured[0].text, '"search_query"');
+  assertStringIncludes(captured[0].html, "search_query");
+  assertEquals(analytics, [{
+    distinctId: "dev@example.test",
+    event: "setup_snippet_emailed",
+    properties: {
+      projectId: sampleProject.id,
+      projectName: sampleProject.name,
+      stack: "ts",
+      mode: "userSpike",
+      eventName: "search_query",
     },
   }]);
 });

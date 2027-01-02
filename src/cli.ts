@@ -2,14 +2,16 @@ import { sendEvent, type SendEventPayload } from "../mod.ts";
 import {
   analyzeConversionDrop,
   analyzeEventCounts,
+  analyzeUserSpikes,
   type ConversionAnalysis,
   type ConversionRow,
   type CountAnalysis,
   parseConversionLine,
   parseEventCounts,
+  type UserSpikeAnalysis,
 } from "./stats.ts";
 
-export const cliVersion = "0.3.0";
+export const cliVersion = "0.3.1";
 
 const defaultRepeatMultiplier = 2;
 const defaultLongWindowDays = 3;
@@ -35,6 +37,7 @@ type ParseOutcome<T> = { ok: true; value: T } | { ok: false; error: string };
 type CheckFlags = {
   help: boolean;
   conversion: boolean;
+  userSpike: boolean;
   json: boolean;
   recentDays?: number;
   repeatMultiplier?: number;
@@ -61,6 +64,7 @@ const helpText = [
   "",
   "Check options:",
   "  -c, --conversion             Check conversion drop from exposures,conversions CSV",
+  "  --user-spike                 Check per-user hourly spikes (3.5-sigma Welford baseline)",
   "  --recent-days <n>            Recent window rows for --conversion (default: 3 if >=7 rows, else 1)",
   "  --repeat-multiplier <n>      Repeat-user design effect multiplier >= 1 (default: 2)",
   "  --json                       Print JSON output",
@@ -167,6 +171,9 @@ const parseCheckArgsAt = (
   }
   if (name === "--conversion" || name === "-c") {
     return parseCheckArgsAt(args, index + 1, { ...acc, conversion: true });
+  }
+  if (name === "--user-spike") {
+    return parseCheckArgsAt(args, index + 1, { ...acc, userSpike: true });
   }
   if (name === "--json") {
     return parseCheckArgsAt(args, index + 1, { ...acc, json: true });
@@ -374,6 +381,34 @@ const formatCountJson = (analysis: CountAnalysis): string =>
     })
   }\n`;
 
+const formatUserSpikeText = (analysis: UserSpikeAnalysis): string => {
+  const header = analysis.verdict === "normal"
+    ? "NORMAL"
+    : `ANOMALY (${analysis.verdict})`;
+  return `${header}  latest=${analysis.latest}  baseline=${
+    formatFixed(analysis.baselineMean, 1)
+  }±${formatFixed(analysis.baselineStdDev, 1)} (n=${
+    formatFixed(analysis.baselineN, 1)
+  })  z=${formatFixed(analysis.zScore, 2)}  rule=${analysis.rule}\n`;
+};
+
+const formatUserSpikeJson = (analysis: UserSpikeAnalysis): string =>
+  `${
+    JSON.stringify({
+      mode: "userSpike",
+      anomaly: analysis.verdict !== "normal",
+      verdict: analysis.verdict,
+      rule: analysis.rule,
+      count: analysis.values.length,
+      latest: analysis.latest,
+      baselineN: analysis.baselineN,
+      baselineMean: analysis.baselineMean,
+      baselineStdDev: analysis.baselineStdDev,
+      zScore: Number.isFinite(analysis.zScore) ? analysis.zScore : null,
+      flaggedIndices: analysis.flaggedIndices,
+    })
+  }\n`;
+
 const formatConversionText = (analysis: ConversionAnalysis): string => {
   const header = analysis.adjustedAlert
     ? "ANOMALY (conversion drop)"
@@ -434,11 +469,15 @@ const runCheckCommand = async (
   const parsed = parseCheckArgsAt(args, 0, {
     help: false,
     conversion: false,
+    userSpike: false,
     json: false,
     positional: [],
   });
   if (!parsed.ok) return usageError(parsed.error);
   if (parsed.value.help) return okResult(helpText);
+  if (parsed.value.conversion && parsed.value.userSpike) {
+    return usageError("Cannot combine --conversion and --user-spike.");
+  }
 
   const raw = parsed.value.positional.length > 0
     ? parsed.value.positional.join(" ")
@@ -464,6 +503,13 @@ const runCheckCommand = async (
 
   const countsOutcome = parseStrictCounts(raw);
   if (!countsOutcome.ok) return usageError(countsOutcome.error);
+  if (parsed.value.userSpike) {
+    const analysis = analyzeUserSpikes(countsOutcome.value);
+    const out = parsed.value.json
+      ? formatUserSpikeJson(analysis)
+      : formatUserSpikeText(analysis);
+    return analysis.verdict !== "normal" ? anomalyResult(out) : okResult(out);
+  }
   const analysis = analyzeEventCounts(countsOutcome.value);
   const out = parsed.value.json
     ? formatCountJson(analysis)

@@ -1619,15 +1619,40 @@
         font-size: 0.78rem;
         white-space: nowrap;
       }
+      .container {
+        padding: 2rem 1rem 3.5rem;
+      }
+      .hero {
+        margin-bottom: 2.5rem;
+        padding-bottom: 2rem;
+      }
       .hero h1 {
         font-size: 2.15rem;
       }
-      .cta-row,
+      .hero .cta-row {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .hero .cta-row .btn-primary {
+        flex: 1 0 100%;
+        width: 100%;
+      }
+      .hero .cta-row .btn-ghost {
+        flex: 1 1 auto;
+        width: auto;
+        height: auto;
+        min-height: 44px;
+        padding: 0 0.85rem;
+        font-size: 0.82rem;
+      }
       .cta-banner-buttons {
         flex-direction: column;
         align-items: stretch;
       }
-      .btn {
+      .cta-banner-buttons .btn,
+      .pg-cta .btn {
         width: 100%;
       }
       .quick-install {
@@ -2210,7 +2235,7 @@ curl -X POST https://anomalisa.uriv.me \
           spam your inbox.
         </p>
 
-        <!-- Four detection modes -->
+        <!-- Five detection modes -->
         <div class="modes-grid">
           <div class="mode-card">
             <div class="mode-pill">totalCount</div>

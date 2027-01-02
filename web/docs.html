@@ -42,6 +42,48 @@
       name="twitter:image:alt"
       content="anomalisa: a sparkline spiking above its 3σ/3.5σ and Poisson thresholds"
     />
+    <link rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2'><path d='M3 3v18h18'/><path d='m19 9-5 5-4-4-3 3'/></svg>" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": "Anomalisa Documentation",
+        "description": "Install the anomalisa SDK, create a typed client, run zero-install CLI checks, and get emailed when something looks wrong.",
+        "url": "https://anomalisa.uriv.me/docs",
+        "image": "https://anomalisa.uriv.me/og.png",
+        "author": {
+          "@type": "Organization",
+          "name": "Anomalisa",
+          "url": "https://anomalisa.uriv.me"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "Anomalisa",
+          "url": "https://anomalisa.uriv.me"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Home",
+            "item": "https://anomalisa.uriv.me/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Docs",
+            "item": "https://anomalisa.uriv.me/docs"
+          }
+        ]
+      }
+    </script>
     <script>
     (function () {
       var ua = navigator.userAgent || "";
@@ -173,6 +215,7 @@
       display: flex;
       gap: 1.25rem;
       font-size: 0.85rem;
+      flex-wrap: wrap;
     }
     .topnav a {
       color: #a1a1aa;
@@ -362,6 +405,7 @@
     .footer-links {
       display: flex;
       gap: 1.5rem;
+      flex-wrap: wrap;
     }
     .footer a {
       color: #90909b;
@@ -413,6 +457,7 @@
         <p>Then import in Node, Deno, Bun, or browsers:</p>
         <pre class="code-block"
           tabindex="0"><code><span class="kw">import</span> {
+  <span class="fn">createClient</span>,
   <span class="fn">sendEvent</span>,
   <span class="fn">sendEvents</span>,
   <span class="fn">createEventBatcher</span>,
@@ -421,6 +466,61 @@
   <span class="fn">captureClientErrors</span>,
   <span class="fn">verifyWebhookSignature</span>,
 } <span class="kw">from</span> <span class="str">"anomalisa"</span>;</code></pre>
+
+        <h2>createClient</h2>
+        <p>
+        Creates a typed client bound to your project <code>token</code> (and
+        optional self-hosted <code>url</code> or session <code>authToken</code>).
+        Pass a union of allowed event names as the generic parameter so
+        TypeScript catches event name typos across <code>sendEvent</code>,
+        <code>sendEvents</code>, and <code>createEventBatcher</code>.
+      </p>
+        <pre class="code-block"
+          tabindex="0"><code><span class="kw">type</span> <span class="type">AppEvent</span> = <span class="str">"signup"</span> | <span class="str">"checkout_started"</span> | <span class="str">"purchase"</span>;
+
+<span class="kw">const</span> anomalisa = <span class="fn">createClient</span>&lt;<span class="type">AppEvent</span>&gt;({
+  token: <span class="str">"your-project-token"</span>,
+});
+
+<span class="kw">await</span> anomalisa.<span class="fn">sendEvent</span>({ eventName: <span class="str">"purchase"</span>, userId: <span class="str">"user-123"</span> });
+<span class="kw">await</span> anomalisa.<span class="fn">sendEvents</span>({
+  events: [{ eventName: <span class="str">"signup"</span>, userId: <span class="str">"user-123"</span> }],
+});
+
+<span class="kw">const</span> batcher = anomalisa.<span class="fn">createEventBatcher</span>({ flushIntervalMs: <span class="num">10_000</span> });
+batcher.<span class="fn">record</span>(<span class="str">"checkout_started"</span>, <span class="str">"user-123"</span>);
+<span class="kw">await</span> batcher.<span class="fn">stop</span>();</code></pre>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Option</th>
+              <th>Type</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>token</code></td>
+              <td>string</td>
+              <td>Your project token from the <a href="/app?from=docs&amp;cta=create_client" data-docs-cta="create_client">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>url</code> / <code>baseUrl</code></td>
+              <td>string?</td>
+              <td>
+              Optional self-hosted server URL (defaults to
+              <code>https://anomalisa.uriv.me</code>; <code>url</code> takes
+              precedence if both are set)
+            </td>
+            </tr>
+            <tr>
+              <td><code>authToken</code></td>
+              <td>string?</td>
+              <td>
+              Optional default project owner session token for
+              <code>anomalisa.getAnomalies()</code>
+            </td>
+            </tr>
+          </table>
+        </div>
 
         <h2>sendEvent</h2>
         <p>
@@ -868,6 +968,72 @@ app.post(<span class="str">"/purchase"</span>, <span class="kw">async</span> (_r
   <span class="kw">await</span> <span class="fn">sendEvent</span>({ token: process.env.ANOMALISA_TOKEN ?? <span class="str">""</span>, eventName: <span class="str">"purchase"</span> });
   res.json({ ok: <span class="kw">true</span> });
 });</code></pre>
+
+        <h2>CLI (npx anomalisa)</h2>
+        <p>
+        Run statistical checks locally or send events from shell scripts and CI
+        jobs with zero installation. Pass counts or CSV rows as an argument or
+        pipe them via stdin, and add <code>--json</code> for machine-readable
+        output.
+      </p>
+        <p><strong style="color: #ccc">Check hourly event counts</strong></p>
+        <pre class="code-block"
+          tabindex="0"><code>npx anomalisa check 46 51 44 53 47 49 45 52 48 50 4</code></pre>
+        <p><strong style="color: #ccc">Check daily conversion drops (exposures,conversions CSV)</strong></p>
+        <pre class="code-block"
+          tabindex="0"><code>npx anomalisa check --conversion <span class="str">"120,60;118,58;124,62;115,57;121,59;119,28;123,27;116,26"</span></code></pre>
+        <p><strong style="color: #ccc">Send a live event from shell or cron</strong></p>
+        <pre class="code-block"
+          tabindex="0"><code>npx anomalisa send --token <span class="str">"your-project-token"</span> --event <span class="str">"purchase"</span> --user <span class="str">"user-123"</span></code></pre>
+        <div class="table-wrap">
+          <table class="field-table">
+            <tr>
+              <th>Flag / Env</th>
+              <th>Command</th>
+              <th>Description</th>
+            </tr>
+            <tr>
+              <td><code>--conversion</code>, <code>-c</code></td>
+              <td><code>check</code></td>
+              <td>Evaluate daily <code>exposures,conversions</code> rows with overdispersed z-score</td>
+            </tr>
+            <tr>
+              <td><code>--recent-days &lt;n&gt;</code></td>
+              <td><code>check -c</code></td>
+              <td>Recent window rows (defaults to 3 when &ge;7 rows, else 1)</td>
+            </tr>
+            <tr>
+              <td><code>--repeat-multiplier &lt;n&gt;</code></td>
+              <td><code>check -c</code></td>
+              <td>Repeat-user design effect multiplier &ge; 1 (defaults to 2)</td>
+            </tr>
+            <tr>
+              <td><code>--token</code> / <code>ANOMALISA_TOKEN</code></td>
+              <td><code>send</code></td>
+              <td>Project token from the <a href="/app?from=docs&amp;cta=cli" data-docs-cta="cli">dashboard</a></td>
+            </tr>
+            <tr>
+              <td><code>--event</code>, <code>--user</code>, <code>--count</code></td>
+              <td><code>send</code></td>
+              <td>Event name (required), optional user ID, and optional integer count</td>
+            </tr>
+            <tr>
+              <td><code>--url</code> / <code>ANOMALISA_URL</code></td>
+              <td><code>send</code></td>
+              <td>Optional self-hosted base URL</td>
+            </tr>
+            <tr>
+              <td><code>--json</code></td>
+              <td><code>check</code>, <code>send</code></td>
+              <td>Print structured JSON output</td>
+            </tr>
+          </table>
+        </div>
+        <p>
+        <strong>Exit codes:</strong> <code>0</code> normal or send succeeded,
+        <code>1</code> anomaly detected (<code>check</code>) or request failed
+        (<code>send</code>), <code>2</code> usage or input parse error.
+      </p>
 
         <h2>Raw HTTP (curl)</h2>
         <p>

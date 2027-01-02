@@ -532,3 +532,50 @@ Deno.test("web/index.html hero includes a clear CTA link to /calculator?from=her
   assertStringIncludes(normalized, 'href="/calculator?from=hero_cta"');
   assertStringIncludes(normalized, 'data-landing-cta="hero_calculator"');
 });
+
+Deno.test("web/index.html tightens mobile hero CTA layout with full-width primary button and compact wrapped secondary links", async () => {
+  const html = await readLandingHtml();
+  const mobileMedia = extractMobileMedia(html);
+  const heroCtaRowMatch = mobileMedia.match(/\.hero\s+\.cta-row\s*\{[^}]*\}/);
+  assert(
+    heroCtaRowMatch,
+    "Expected mobile .hero .cta-row rule in @media (max-width: 680px)",
+  );
+  assertStringIncludes(heroCtaRowMatch[0], "flex-direction: row");
+  assertStringIncludes(heroCtaRowMatch[0], "flex-wrap: wrap");
+
+  const primaryRuleMatch = mobileMedia.match(
+    /\.hero\s+\.cta-row\s+\.btn-primary\s*\{[^}]*\}/,
+  );
+  assert(
+    primaryRuleMatch,
+    "Expected mobile .hero .cta-row .btn-primary rule in @media (max-width: 680px)",
+  );
+  assertStringIncludes(primaryRuleMatch[0], "width: 100%");
+
+  const ghostRuleMatch = mobileMedia.match(
+    /\.hero\s+\.cta-row\s+\.btn-ghost\s*\{[^}]*\}/,
+  );
+  assert(
+    ghostRuleMatch,
+    "Expected mobile .hero .cta-row .btn-ghost rule in @media (max-width: 680px)",
+  );
+  assertStringIncludes(ghostRuleMatch[0], "width: auto");
+  assertStringIncludes(ghostRuleMatch[0], "min-height: 44px");
+  assertEquals(
+    /\.cta-row\s*,\s*\.cta-banner-buttons\s*\{[^}]*flex-direction:\s*column/
+      .test(
+        mobileMedia,
+      ),
+    false,
+    "Expected .cta-row not to stack all buttons vertically on mobile",
+  );
+});
+
+Deno.test("web/index.html accurately comments five detection modes matching its five mode cards", async () => {
+  const html = await readLandingHtml();
+  const modeCards = Array.from(html.matchAll(/<div class="mode-card">/g));
+  assertEquals(modeCards.length, 5);
+  assertStringIncludes(html, "<!-- Five detection modes -->");
+  assertEquals(html.includes("<!-- Four detection modes -->"), false);
+});

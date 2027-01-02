@@ -1890,6 +1890,7 @@
             body: JSON.stringify({
               token: project.token,
               stack: activeQuickstartTab,
+              mode: quickstartContext.mode,
             }),
           });
           const data = await res.json().catch(() => ({}));

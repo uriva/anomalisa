@@ -193,6 +193,7 @@ Deno.test("web/app.html wires Email me this setup snippet button with stack para
   assertStringIncludes(detailBlock, "Email me this setup snippet");
   assertStringIncludes(detailBlock, 'fetch("/api/send-setup-snippet"');
   assertStringIncludes(detailBlock, "stack: activeQuickstartTab");
+  assertStringIncludes(detailBlock, "mode: quickstartContext.mode");
   assertFalse(
     html.includes('"setup_snippet_emailed"'),
     "setup_snippet_emailed must only be captured server-side to avoid PostHog double-counting",

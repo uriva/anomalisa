@@ -1747,6 +1747,7 @@
             </svg>
           </a>
           <a href="#playground" class="btn btn-ghost">Try live simulator</a>
+          <a href="/calculator?from=hero_cta" class="btn btn-ghost" data-landing-cta="hero_calculator">Try calculator</a>
           <a href="/docs" class="btn btn-ghost">Documentation</a>
           <a
             href="https://github.com/uriva/anomalisa"
@@ -1776,139 +1777,6 @@
             <span>Copy</span>
           </button>
         </div>
-      </section>
-
-      <!-- Three lines to get started -->
-      <section class="section">
-        <div class="section-header">
-          <div class="section-tag">Quickstart</div>
-          <h2 class="section-title">Three lines to get started</h2>
-          <p class="section-desc">
-            Install the client SDK, import <code>sendEvent</code>, and send your
-            key business events. No configuration files, no metric schemas.
-          </p>
-        </div>
-
-        <div class="token-callout">
-          <span>Need a real key for <code>"your-project-token"</code>?</span>
-          <a href="/app?from=landing&cta=quickstart" class="token-callout-link" data-landing-cta="quickstart">Get a free project token in /app</a>
-        </div>
-
-        <div class="code-wrap">
-          <div class="code-nav">
-            <div class="code-tabs">
-              <button class="code-tab active"
-                onclick="switchInstallTab('npm', this)">npm</button>
-              <button class="code-tab"
-                onclick="switchInstallTab('deno', this)">deno</button>
-              <button class="code-tab"
-                onclick="switchInstallTab('pnpm', this)">pnpm</button>
-              <button class="code-tab"
-                onclick="switchInstallTab('bun', this)">bun</button>
-              <button class="code-tab"
-                onclick="switchInstallTab('curl', this)">curl</button>
-            </div>
-            <button class="code-copy-btn" onclick="copyActiveCodeSnippet(this)">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2">
-                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                <path
-                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-              </svg>
-              <span>Copy</span>
-            </button>
-          </div>
-
-          <pre class="code-block" tabindex="0"
-            id="snippet-npm"><span class="comment">// 1. Install package</span>
-<span class="comment">// npm i anomalisa</span>
-
-<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
-
-<span class="kw">await</span> <span class="fn">sendEvent</span>({
-  token: <span class="str">"your-project-token"</span>,
-  userId: <span class="str">"user-123"</span>,
-  eventName: <span class="str">"purchase"</span>,
-});</pre>
-
-          <pre class="code-block" tabindex="0" id="snippet-deno"
-            style="display:none"><span class="comment">// 1. Install package</span>
-<span class="comment">// deno add npm:anomalisa</span>
-
-<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
-
-<span class="kw">await</span> <span class="fn">sendEvent</span>({
-  token: <span class="str">"your-project-token"</span>,
-  userId: <span class="str">"user-123"</span>,
-  eventName: <span class="str">"purchase"</span>,
-});</pre>
-
-          <pre class="code-block" tabindex="0" id="snippet-pnpm"
-            style="display:none"><span class="comment">// 1. Install package</span>
-<span class="comment">// pnpm add anomalisa</span>
-
-<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
-
-<span class="kw">await</span> <span class="fn">sendEvent</span>({
-  token: <span class="str">"your-project-token"</span>,
-  userId: <span class="str">"user-123"</span>,
-  eventName: <span class="str">"purchase"</span>,
-});</pre>
-
-          <pre class="code-block" tabindex="0" id="snippet-bun"
-            style="display:none"><span class="comment">// 1. Install package</span>
-<span class="comment">// bun add anomalisa</span>
-
-<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
-
-<span class="kw">await</span> <span class="fn">sendEvent</span>({
-  token: <span class="str">"your-project-token"</span>,
-  userId: <span class="str">"user-123"</span>,
-  eventName: <span class="str">"purchase"</span>,
-});</pre>
-
-          <pre class="code-block" tabindex="0" id="snippet-curl"
-            style="display:none"><span class="comment"># Raw HTTP API endpoint</span>
-curl -X POST https://anomalisa.uriv.me \
-  -H <span class="str">"Content-Type: application/json"</span> \
-  -d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-token","eventName":"purchase","userId":"user-123"}}'</span></pre>
-        </div>
-
-        <!-- Automatic client error tracking callout -->
-        <div style="margin-top: 1rem;" class="code-wrap">
-          <div class="code-nav">
-            <div class="code-label">
-              Automatic frontend error tracking
-            </div>
-            <button class="code-copy-btn"
-              onclick="copyText('clientErrorsSnippet', this)">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2">
-                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                <path
-                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-              </svg>
-              <span>Copy</span>
-            </button>
-          </div>
-          <pre class="code-block" tabindex="0"
-            id="clientErrorsSnippet"><span class="kw">import</span> { <span class="fn">captureClientErrors</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
-
-<span class="comment">// Listens to window.onerror and unhandledrejection</span>
-<span class="comment">// Automatically filters out browser extensions, DOMExceptions, and ResizeObserver loops</span>
-<span class="fn">captureClientErrors</span>({
-  token: <span class="str">"your-project-token"</span>,
-  userId: <span class="str">"user-123"</span>,
-});</pre>
-        </div>
-
-        <p
-          class="prose"
-          style="margin-top: 1rem; margin-bottom: 0; font-size: 0.85rem;"
-        >
-          Looking for a framework recipe? Browse our
-          <a href="/guides">TypeScript integration guides</a>.
-        </p>
       </section>
 
       <!-- Interactive Anomaly Playground -->
@@ -2090,6 +1958,139 @@ curl -X POST https://anomalisa.uriv.me \
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- Three lines to get started -->
+      <section class="section">
+        <div class="section-header">
+          <div class="section-tag">Quickstart</div>
+          <h2 class="section-title">Three lines to get started</h2>
+          <p class="section-desc">
+            Install the client SDK, import <code>sendEvent</code>, and send your
+            key business events. No configuration files, no metric schemas.
+          </p>
+        </div>
+
+        <div class="token-callout">
+          <span>Need a real key for <code>"your-project-token"</code>?</span>
+          <a href="/app?from=landing&cta=quickstart" class="token-callout-link" data-landing-cta="quickstart">Get a free project token in /app</a>
+        </div>
+
+        <div class="code-wrap">
+          <div class="code-nav">
+            <div class="code-tabs">
+              <button class="code-tab active"
+                onclick="switchInstallTab('npm', this)">npm</button>
+              <button class="code-tab"
+                onclick="switchInstallTab('deno', this)">deno</button>
+              <button class="code-tab"
+                onclick="switchInstallTab('pnpm', this)">pnpm</button>
+              <button class="code-tab"
+                onclick="switchInstallTab('bun', this)">bun</button>
+              <button class="code-tab"
+                onclick="switchInstallTab('curl', this)">curl</button>
+            </div>
+            <button class="code-copy-btn" onclick="copyActiveCodeSnippet(this)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                <path
+                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+              <span>Copy</span>
+            </button>
+          </div>
+
+          <pre class="code-block" tabindex="0"
+            id="snippet-npm"><span class="comment">// 1. Install package</span>
+<span class="comment">// npm i anomalisa</span>
+
+<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">await</span> <span class="fn">sendEvent</span>({
+  token: <span class="str">"your-project-token"</span>,
+  userId: <span class="str">"user-123"</span>,
+  eventName: <span class="str">"purchase"</span>,
+});</pre>
+
+          <pre class="code-block" tabindex="0" id="snippet-deno"
+            style="display:none"><span class="comment">// 1. Install package</span>
+<span class="comment">// deno add npm:anomalisa</span>
+
+<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">await</span> <span class="fn">sendEvent</span>({
+  token: <span class="str">"your-project-token"</span>,
+  userId: <span class="str">"user-123"</span>,
+  eventName: <span class="str">"purchase"</span>,
+});</pre>
+
+          <pre class="code-block" tabindex="0" id="snippet-pnpm"
+            style="display:none"><span class="comment">// 1. Install package</span>
+<span class="comment">// pnpm add anomalisa</span>
+
+<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">await</span> <span class="fn">sendEvent</span>({
+  token: <span class="str">"your-project-token"</span>,
+  userId: <span class="str">"user-123"</span>,
+  eventName: <span class="str">"purchase"</span>,
+});</pre>
+
+          <pre class="code-block" tabindex="0" id="snippet-bun"
+            style="display:none"><span class="comment">// 1. Install package</span>
+<span class="comment">// bun add anomalisa</span>
+
+<span class="kw">import</span> { <span class="fn">sendEvent</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="kw">await</span> <span class="fn">sendEvent</span>({
+  token: <span class="str">"your-project-token"</span>,
+  userId: <span class="str">"user-123"</span>,
+  eventName: <span class="str">"purchase"</span>,
+});</pre>
+
+          <pre class="code-block" tabindex="0" id="snippet-curl"
+            style="display:none"><span class="comment"># Raw HTTP API endpoint</span>
+curl -X POST https://anomalisa.uriv.me \
+  -H <span class="str">"Content-Type: application/json"</span> \
+  -d <span class="str">'{"endpoint":"sendEvent","payload":{"token":"your-token","eventName":"purchase","userId":"user-123"}}'</span></pre>
+        </div>
+
+        <!-- Automatic client error tracking callout -->
+        <div style="margin-top: 1rem;" class="code-wrap">
+          <div class="code-nav">
+            <div class="code-label">
+              Automatic frontend error tracking
+            </div>
+            <button class="code-copy-btn"
+              onclick="copyText('clientErrorsSnippet', this)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="2">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                <path
+                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre class="code-block" tabindex="0"
+            id="clientErrorsSnippet"><span class="kw">import</span> { <span class="fn">captureClientErrors</span> } <span class="kw">from</span> <span class="str">"anomalisa"</span>;
+
+<span class="comment">// Listens to window.onerror and unhandledrejection</span>
+<span class="comment">// Automatically filters out browser extensions, DOMExceptions, and ResizeObserver loops</span>
+<span class="fn">captureClientErrors</span>({
+  token: <span class="str">"your-project-token"</span>,
+  userId: <span class="str">"user-123"</span>,
+});</pre>
+        </div>
+
+        <p
+          class="prose"
+          style="margin-top: 1rem; margin-bottom: 0; font-size: 0.85rem;"
+        >
+          Looking for a framework recipe? Browse our
+          <a href="/guides">TypeScript integration guides</a>.
+        </p>
       </section>
 
       <!-- Core Features Grid -->

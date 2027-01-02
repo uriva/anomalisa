@@ -13,6 +13,7 @@ import {
   handleSetupSnippetRequest,
   injectConsumeSetupSnippetQuota,
   maxSetupSnippetEmailsPerHour,
+  normalizeQuickstartMode,
   normalizeQuickstartStack,
 } from "./setupSnippet.ts";
 
@@ -368,4 +369,120 @@ Deno.test("handleSetupSnippetRequest returns 500 when email delivery fails", asy
   assertEquals(res.status, 500);
   assertStringIncludes(String(res.body.error), "Email send failed");
   assertEquals(analytics, []);
+});
+
+Deno.test("normalizeQuickstartMode validates conversion vs count and defaults to count", () => {
+  assertEquals(normalizeQuickstartMode("conversion"), "conversion");
+  assertEquals(normalizeQuickstartMode("  CONVERSION "), "conversion");
+  assertEquals(normalizeQuickstartMode("count"), "count");
+  assertEquals(normalizeQuickstartMode("counts"), "count");
+  assertEquals(normalizeQuickstartMode("unknown"), "count");
+  assertEquals(normalizeQuickstartMode(undefined), "count");
+});
+
+Deno.test("buildSetupSnippetEmailText and Html render conversion funnel snippets when mode is conversion", () => {
+  const tsText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-conv-1",
+    "ts",
+    "conversion",
+  );
+  assertStringIncludes(tsText, "checkout_started");
+  assertStringIncludes(tsText, "checkout_completed");
+  assertStringIncludes(tsText, '"endpoint":"sendEvents"');
+  assertFalse(tsText.includes('eventName: "signup"'));
+
+  const tsHtml = buildSetupSnippetEmailHtml(
+    "Launchpad",
+    "tok-conv-1",
+    "ts",
+    "conversion",
+  );
+  assertStringIncludes(tsHtml, "checkout_started");
+  assertStringIncludes(tsHtml, "checkout_completed");
+  assertFalse(tsHtml.includes('eventName: "signup"'));
+
+  const nextjsText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-conv-1",
+    "nextjs",
+    "conversion",
+  );
+  assertStringIncludes(nextjsText, "app/api/checkout/route.ts");
+  assertStringIncludes(nextjsText, "checkout_completed");
+  assertStringIncludes(nextjsText, "checkout_started");
+
+  const edgeText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-conv-1",
+    "edge",
+    "conversion",
+  );
+  assertStringIncludes(edgeText, "/api/checkout");
+  assertStringIncludes(edgeText, "checkout_completed");
+
+  const batchingText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-conv-1",
+    "batching",
+    "conversion",
+  );
+  assertStringIncludes(batchingText, 'batcher.record("checkout_started"');
+  assertStringIncludes(batchingText, 'batcher.record("checkout_completed"');
+
+  const curlText = buildSetupSnippetEmailText(
+    "Launchpad",
+    "tok-conv-1",
+    "curl",
+    "conversion",
+  );
+  assertStringIncludes(curlText, '"endpoint":"sendEvents"');
+  assertStringIncludes(curlText, "checkout_started");
+  assertStringIncludes(curlText, "checkout_completed");
+  assertEquals(curlText.split("curl -X POST").length - 1, 1);
+});
+
+Deno.test("POST /api/send-setup-snippet honors mode: conversion in email body and analytics", async () => {
+  const captured: CapturedEmail[] = [];
+  const analytics: CapturedAnalytics[] = [];
+
+  const res = await pipe(
+    injectCaptureServerEvent(makeAnalyticsRecorder(analytics)),
+    injectVerifyUserToken(stubVerifyUser),
+    injectProjectLookup(stubProjectLookup),
+    injectConsumeSetupSnippetQuota(
+      makeInMemoryQuota(maxSetupSnippetEmailsPerHour),
+    ),
+    injectEmailFetch(makeEmailRecorder(captured)),
+  )(() =>
+    httpHandler(
+      makePostRequest(
+        JSON.stringify({
+          token: sampleProject.token,
+          stack: "ts",
+          mode: "conversion",
+        }),
+        ownerBearer,
+      ),
+    )
+  )();
+
+  assertEquals(res.status, 200);
+  await res.body?.cancel();
+  assertEquals(captured.length, 1);
+  assertStringIncludes(captured[0].text, "checkout_started");
+  assertStringIncludes(captured[0].text, "checkout_completed");
+  assertStringIncludes(captured[0].html, "checkout_started");
+  assertStringIncludes(captured[0].html, "checkout_completed");
+  assertFalse(captured[0].text.includes('eventName: "signup"'));
+  assertEquals(analytics, [{
+    distinctId: "dev@example.test",
+    event: "setup_snippet_emailed",
+    properties: {
+      projectId: sampleProject.id,
+      projectName: sampleProject.name,
+      stack: "ts",
+      mode: "conversion",
+    },
+  }]);
 });

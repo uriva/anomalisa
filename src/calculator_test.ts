@@ -7,12 +7,14 @@ import {
 import {
   analyzeConversionDrop,
   analyzeEventCounts,
+  analyzeUserSpikes,
   calculatorUrl,
   conversionPresets,
   countPresets,
   parseConversionRows,
   parseEventCounts,
   renderCalculatorPage,
+  userSpikePresets,
 } from "./calculator.ts";
 import { renderGuideIndex, renderGuidePage, siteOrigin } from "./guides.ts";
 import { httpHandler } from "./server.ts";
@@ -329,10 +331,11 @@ Deno.test("renderCalculatorPage attributes every /app CTA and fires a single cta
   const appAnchors = extractAnchorTags(html).filter((tag) =>
     (attrValue(tag, "href") ?? "").startsWith("/app")
   );
-  assertEquals(appAnchors.length, 5);
+  assertEquals(appAnchors.length, 6);
 
   const expectedCtas = [
     "nav",
+    "inline-app",
     "inline-app",
     "inline-app",
     "bottom-app",
@@ -446,4 +449,67 @@ Deno.test("renderCalculatorPage attributes every /app CTA and fires a single cta
     inlineApp.getAttribute("href"),
     "/app?from=calculator&mode=conversion&cta=inline-app",
   );
+});
+
+Deno.test("analyzeUserSpikes matches anomaly.ts per-user Welford 3.5-sigma rules and guards", () => {
+  const retryPreset = userSpikePresets.find((p) => p.id === "retry-storm");
+  assert(retryPreset, "Expected retry-storm preset");
+  const retryResult = analyzeUserSpikes(parseEventCounts(retryPreset.data));
+  assertEquals(retryResult.verdict, "spike");
+  assertEquals(retryResult.rule, "userSpike (3.5 sigma)");
+  assert(retryResult.zScore > 3.5, "Expected z-score > 3.5");
+  assert(retryResult.flaggedIndices.includes(retryResult.values.length - 1));
+
+  const normalPreset = userSpikePresets.find((p) =>
+    p.id === "normal-power-user"
+  );
+  assert(normalPreset, "Expected normal-power-user preset");
+  const normalResult = analyzeUserSpikes(parseEventCounts(normalPreset.data));
+  assertEquals(normalResult.verdict, "normal");
+  assertEquals(normalResult.flaggedIndices, []);
+
+  // Warmup: fewer than 3 prior data points must not alert.
+  const warmup = analyzeUserSpikes([2, 2, 50]);
+  assertEquals(warmup.verdict, "normal");
+  assertEquals(warmup.rule, "warmup");
+
+  // Guard: count < 3 must not alert even if z > 3.5.
+  const lowCount = analyzeUserSpikes([0, 0, 0, 0, 0, 2]);
+  assertEquals(lowCount.verdict, "normal");
+
+  // Guard: 0 < mean < 1 requires count >= 5.
+  const lowMeanCount4 = analyzeUserSpikes([0, 0, 1, 0, 0, 4]);
+  assertEquals(lowMeanCount4.verdict, "normal");
+  const lowMeanCount5 = analyzeUserSpikes([0, 0, 1, 0, 0, 5]);
+  assertEquals(lowMeanCount5.verdict, "spike");
+  assertEquals(lowMeanCount5.rule, "userSpike (3.5 sigma)");
+});
+
+Deno.test("renderCalculatorPage includes userSpike mode, CSV upload/drop, and pre-filled SDK + npx anomalisa snippet", () => {
+  const html = renderCalculatorPage();
+
+  // 3rd mode tab & panel + URL aliases
+  assertStringIncludes(html, 'id="tab-user-spike"');
+  assertStringIncludes(html, 'id="panel-user-spike"');
+  assertStringIncludes(html, "Per-User Spike / Abuse");
+  assertStringIncludes(html, '"userSpike"');
+  assertStringIncludes(html, '"user-spike"');
+
+  // CSV file upload & drag-and-drop handlers
+  assertStringIncludes(html, 'type="file"');
+  assertStringIncludes(html, 'accept=".csv,.txt,text/csv,text/plain"');
+  assertStringIncludes(html, "dragover");
+  assertStringIncludes(html, "drop");
+  assertStringIncludes(html, "calculator_csv_uploaded");
+
+  // Pre-filled SDK + npx anomalisa check snippet section
+  assertStringIncludes(html, 'id="calc-event-name"');
+  assertStringIncludes(html, 'id="calc-sdk-snippet"');
+  assertStringIncludes(html, 'id="calc-cli-snippet"');
+  assertStringIncludes(html, 'id="copy-sdk-snippet"');
+  assertStringIncludes(html, 'id="copy-cli-snippet"');
+  assertStringIncludes(html, "npx anomalisa check");
+  assertStringIncludes(html, "sendEvent");
+  assertStringIncludes(html, "createClient");
+  assertStringIncludes(html, "calculator_snippet_copied");
 });

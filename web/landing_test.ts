@@ -334,7 +334,7 @@ Deno.test("web/index.html links to /guides in top nav, quickstart, and footer", 
   );
   const navMatch = html.match(/<nav class="nav-links">([\s\S]*?)<\/nav>/);
   const quickstartMatch = html.match(
-    /<!-- Three lines to get started -->([\s\S]*?)<!-- Interactive Anomaly Playground -->/,
+    /<!-- Three lines to get started -->([\s\S]*?)<\/section>/,
   );
   const footerMatch = html.match(/<footer class="footer">([\s\S]*?)<\/footer>/);
   assert(navMatch, "Expected top nav in web/index.html");
@@ -434,7 +434,7 @@ Deno.test("web/index.html playground uses readable HTML axis labels, 44px mobile
 Deno.test("web/index.html quickstart includes inline /app token link above code snippet", async () => {
   const html = await readLandingHtml();
   const quickstartMatch = html.match(
-    /<!-- Three lines to get started -->([\s\S]*?)<!-- Interactive Anomaly Playground -->/,
+    /<!-- Three lines to get started -->([\s\S]*?)<\/section>/,
   );
   assert(quickstartMatch, "Expected quickstart section in web/index.html");
   const quickstart = quickstartMatch[1];
@@ -508,4 +508,27 @@ Deno.test("web/index.html includes FAQPage JSON-LD matching visible FAQ items", 
 Deno.test("web/index.html does not mention stale max_user_counts", async () => {
   const html = await readLandingHtml();
   assertEquals(html.includes("max_user_counts"), false);
+});
+
+Deno.test("web/index.html places #playground above quickstart code blocks", async () => {
+  const html = await readLandingHtml();
+  const playgroundIdx = html.indexOf('id="playground"');
+  const quickstartIdx = html.indexOf("<!-- Three lines to get started -->");
+  const snippetIdx = html.indexOf('id="snippet-npm"');
+  assert(playgroundIdx >= 0, "Expected #playground section");
+  assert(quickstartIdx >= 0, "Expected quickstart section");
+  assert(snippetIdx >= 0, "Expected quickstart #snippet-npm code block");
+  assert(
+    playgroundIdx < quickstartIdx && playgroundIdx < snippetIdx,
+    "Expected #playground to appear before the quickstart code blocks",
+  );
+});
+
+Deno.test("web/index.html hero includes a clear CTA link to /calculator?from=hero_cta", async () => {
+  const html = await readLandingHtml();
+  const heroMatch = html.match(/<section class="hero">([\s\S]*?)<\/section>/);
+  assert(heroMatch, "Expected .hero section in web/index.html");
+  const normalized = heroMatch[1].replace(/\s+/g, " ");
+  assertStringIncludes(normalized, 'href="/calculator?from=hero_cta"');
+  assertStringIncludes(normalized, 'data-landing-cta="hero_calculator"');
 });

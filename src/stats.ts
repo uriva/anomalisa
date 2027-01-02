@@ -2,6 +2,9 @@ export const statsDecay = 0.98;
 export const minDataPoints = 3;
 export const minColdStartCount = 5;
 export const zScoreThreshold = 3;
+export const userSpikeZScoreThreshold = 3.5;
+export const minUserSpikeCount = 3;
+export const minLowMeanUserSpikeCount = 5;
 export const percentageThreshold = 1.0;
 export const minAbsoluteDiff = 3;
 export const minPercentageDropMean = 30;
@@ -56,6 +59,35 @@ export type CountAnalysis = {
   poissonP: number;
   verdict: CountVerdict;
   rule: CountRule;
+};
+
+export type UserSpikeRule =
+  | "warmup"
+  | "userSpike (3.5 sigma)"
+  | "normal";
+
+export type UserSpikePointEvaluation = {
+  index: number;
+  value: number;
+  baselineN: number;
+  baselineMean: number;
+  baselineStdDev: number;
+  zScore: number;
+  verdict: CountVerdict;
+  rule: UserSpikeRule;
+};
+
+export type UserSpikeAnalysis = {
+  values: number[];
+  points: UserSpikePointEvaluation[];
+  flaggedIndices: number[];
+  latest: number;
+  baselineN: number;
+  baselineMean: number;
+  baselineStdDev: number;
+  zScore: number;
+  verdict: CountVerdict;
+  rule: UserSpikeRule;
 };
 
 export type ConversionRow = {
@@ -337,6 +369,91 @@ export const analyzeEventCounts = (values: number[]): CountAnalysis => {
     overdispersed: latestPoint.overdispersed,
     zScore: latestPoint.zScore,
     poissonP: latestPoint.poissonP,
+    verdict: latestPoint.verdict,
+    rule: latestPoint.rule,
+  };
+};
+
+const evaluateUserSpikeDecision = (
+  stats: WelfordState,
+  value: number,
+  zScore: number,
+): { verdict: CountVerdict; rule: UserSpikeRule } =>
+  stats.n < minDataPoints
+    ? { verdict: "normal", rule: "warmup" }
+    : value < minUserSpikeCount ||
+        (stats.mean > 0 && stats.mean < 1 && value < minLowMeanUserSpikeCount)
+    ? { verdict: "normal", rule: "normal" }
+    : Math.abs(zScore) > userSpikeZScoreThreshold
+    ? { verdict: directionOf(value, stats.mean), rule: "userSpike (3.5 sigma)" }
+    : { verdict: "normal", rule: "normal" };
+
+const evaluateUserSpikeStep = (
+  acc: { state: WelfordState; points: UserSpikePointEvaluation[] },
+  value: number,
+  index: number,
+): { state: WelfordState; points: UserSpikePointEvaluation[] } => {
+  const stats = acc.state;
+  const sd = welfordStdDev(stats);
+  const zScore = stats.n < 2
+    ? 0
+    : sd > 0
+    ? (value - stats.mean) / sd
+    : value === stats.mean
+    ? 0
+    : value > stats.mean
+    ? Infinity
+    : -Infinity;
+  const { verdict, rule } = evaluateUserSpikeDecision(stats, value, zScore);
+  return {
+    state: updateWelford(stats, value, statsDecay),
+    points: [
+      ...acc.points,
+      {
+        index,
+        value,
+        baselineN: stats.n,
+        baselineMean: stats.mean,
+        baselineStdDev: sd,
+        zScore,
+        verdict,
+        rule,
+      },
+    ],
+  };
+};
+
+export const analyzeUserSpikes = (values: number[]): UserSpikeAnalysis => {
+  if (values.length === 0) {
+    return {
+      values: [],
+      points: [],
+      flaggedIndices: [],
+      latest: 0,
+      baselineN: 0,
+      baselineMean: 0,
+      baselineStdDev: 0,
+      zScore: 0,
+      verdict: "normal",
+      rule: "warmup",
+    };
+  }
+  const { points } = values.reduce(evaluateUserSpikeStep, {
+    state: emptyWelford,
+    points: [],
+  });
+  const latestPoint = points[points.length - 1];
+  return {
+    values,
+    points,
+    flaggedIndices: points
+      .filter((p) => p.verdict !== "normal")
+      .map((p) => p.index),
+    latest: latestPoint.value,
+    baselineN: latestPoint.baselineN,
+    baselineMean: latestPoint.baselineMean,
+    baselineStdDev: latestPoint.baselineStdDev,
+    zScore: latestPoint.zScore,
     verdict: latestPoint.verdict,
     rule: latestPoint.rule,
   };

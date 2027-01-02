@@ -116,6 +116,9 @@ detected, `2` usage/parse error) or send live events from scripts and CI:
 npx anomalisa check "46,51,44,49,4"
 npx anomalisa check --json "46,51,44,49,47"
 
+# Check per-user hourly spikes (3.5-sigma Welford baseline)
+npx anomalisa check --user-spike "1,2,1,2,14"
+
 # Check funnel conversion drops (naive vs repeat-user dispersion-adjusted)
 printf "120,18\n115,17\n125,19\n118,3\n" | npx anomalisa check --conversion
 

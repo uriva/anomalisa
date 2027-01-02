@@ -194,6 +194,7 @@ Deno.test("web/app.html wires Email me this setup snippet button with stack para
   assertStringIncludes(detailBlock, 'fetch("/api/send-setup-snippet"');
   assertStringIncludes(detailBlock, "stack: activeQuickstartTab");
   assertStringIncludes(detailBlock, "mode: quickstartContext.mode");
+  assertStringIncludes(detailBlock, "event: quickstartContext.event");
   assertFalse(
     html.includes('"setup_snippet_emailed"'),
     "setup_snippet_emailed must only be captured server-side to avoid PostHog double-counting",
@@ -215,7 +216,7 @@ Deno.test("web/app.html persists source attribution params in sessionStorage and
   const html = await readAppHtml();
   assertStringIncludes(html, "sessionStorage");
   assertStringIncludes(html, '"app_entry_source"');
-  ["from", "cta", "slug", "mode"].forEach((key) =>
+  ["from", "cta", "slug", "mode", "event"].forEach((key) =>
     assertStringIncludes(html, `"${key}"`)
   );
   const loginBlock = extractSection(
@@ -442,6 +443,91 @@ Deno.test("web/app.html maps /guides/* and /calculator entrySource to initial qu
   assertEquals(defaultRes.ctx, { tab: "ts", mode: "counts" });
   assertStringIncludes(defaultRes.snippets.ts, 'eventName: "signup"');
 
+  const userSpikeRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "calculator",
+    mode: "userSpike",
+  });
+  assertEquals(userSpikeRes.ctx, { tab: "ts", mode: "userSpike" });
+  assertStringIncludes(userSpikeRes.snippets.ts, 'userId: "user-1"');
+  assertStringIncludes(userSpikeRes.snippets.ts, 'eventName: "api_request"');
+  assertStringIncludes(userSpikeRes.snippets.ts, "3.5 sigma");
+  assertStringIncludes(userSpikeRes.snippets.batching, '"api_request"');
+  const userSpikeCurlMatch = userSpikeRes.snippets.curl.match(/-d '(.+)'$/);
+  assert(userSpikeCurlMatch, "Expected JSON body in userSpike cURL snippet");
+  const userSpikeCurlBody = JSON.parse(userSpikeCurlMatch[1]);
+  assertEquals(userSpikeCurlBody.endpoint, "sendEvent");
+  assertEquals(userSpikeCurlBody.payload.eventName, "api_request");
+  assertEquals(userSpikeCurlBody.payload.userId, "user-1");
+  assertEquals(
+    apiDefinition.sendEvent.input.safeParse(userSpikeCurlBody.payload).success,
+    true,
+  );
+
+  const userSpikeHyphenEventRes = evalHelpers(
+    "https://anomalisa.uriv.me",
+    token,
+    {
+      from: "calculator",
+      mode: "user-spike",
+      event: "search_query",
+    },
+  );
+  assertEquals(userSpikeHyphenEventRes.ctx, {
+    tab: "ts",
+    mode: "userSpike",
+    event: "search_query",
+  });
+  assertStringIncludes(
+    userSpikeHyphenEventRes.snippets.ts,
+    'eventName: "search_query"',
+  );
+  assertStringIncludes(
+    userSpikeHyphenEventRes.snippets.nextjs,
+    'eventName: "search_query"',
+  );
+  assertStringIncludes(
+    userSpikeHyphenEventRes.snippets.edge,
+    'eventName: "search_query"',
+  );
+  assertStringIncludes(
+    userSpikeHyphenEventRes.snippets.curl,
+    '"eventName":"search_query"',
+  );
+
+  const customCountEventRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "calculator",
+    mode: "counts",
+    event: "checkout_completed",
+  });
+  assertEquals(customCountEventRes.ctx, {
+    tab: "ts",
+    mode: "counts",
+    event: "checkout_completed",
+  });
+  assertStringIncludes(
+    customCountEventRes.snippets.ts,
+    'eventName: "checkout_completed"',
+  );
+
+  const customConvEventRes = evalHelpers("https://anomalisa.uriv.me", token, {
+    from: "calculator",
+    mode: "conversion",
+    event: "signup_started -> signup_completed",
+  });
+  assertEquals(customConvEventRes.ctx, {
+    tab: "ts",
+    mode: "conversion",
+    event: "signup_started -> signup_completed",
+  });
+  assertStringIncludes(
+    customConvEventRes.snippets.ts,
+    'eventName: "signup_started"',
+  );
+  assertStringIncludes(
+    customConvEventRes.snippets.ts,
+    'eventName: "signup_completed"',
+  );
+
   const detailBlock = extractSection(
     html,
     "const renderProjectDetail =",
@@ -555,4 +641,30 @@ Deno.test("web/app.html auto-opens a returning user's single empty project while
     "const renderProjectDetail =",
   );
   assertStringIncludes(listBlock, "shouldAutoOpenSingleEmptyProject(");
+});
+
+Deno.test("web/app.html requires a non-empty project name and displays inline validation feedback", async () => {
+  const html = await readAppHtml();
+  const listBlock = extractSection(
+    html,
+    "const renderProjectList =",
+    "const renderProjectDetail =",
+  );
+  assert(listBlock.length > 0, "Expected renderProjectList block");
+
+  const formHtml = extractSection(
+    listBlock,
+    '<form class="row" id="create-project-form">',
+    "</div>",
+  );
+  assertStringIncludes(formHtml, 'id="project-name"');
+  assertStringIncludes(formHtml, " required");
+  assertStringIncludes(formHtml, 'id="create-msg"');
+  assertStringIncludes(formHtml, 'role="alert"');
+  assertStringIncludes(listBlock, "Please enter a project name.");
+  assertStringIncludes(listBlock, "aria-invalid");
+  assertFalse(
+    listBlock.includes("if (!name) return;"),
+    "Empty project name submit must display inline validation feedback instead of silently returning",
+  );
 });

@@ -146,6 +146,12 @@
       outline: none;
       border-color: #666;
     }
+    input[aria-invalid="true"] {
+      border-color: #f43f5e;
+    }
+    .field-error {
+      color: #fda4af;
+    }
     .card {
       background: #141414;
       border: 1px solid #222;
@@ -742,41 +748,81 @@
       const mode = rawMode === "conversion" || slug.includes("conversion") ||
           slug.includes("payment-drop")
         ? "conversion"
+        : rawMode === "userspike" || rawMode === "user-spike" ||
+            rawMode === "user_spike" || slug.includes("user-spike") ||
+            slug.includes("userspike")
+        ? "userSpike"
         : "counts";
-      return { tab, mode };
+      const event = String(source?.event ?? "")
+        .replace(/[\r\n\t]+/g, " ")
+        .trim()
+        .slice(0, 120);
+      return event ? { tab, mode, event } : { tab, mode };
+    };
+
+    const resolveFunnelPair = (raw) => {
+      const parts = String(raw || "")
+        .split(/->|,/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return parts.length >= 2
+        ? [parts[0], parts[1]]
+        : ["checkout_started", "checkout_completed"];
     };
 
     const buildQuickstartSnippets = (token, source = {}) => {
       const tokenJson = JSON.stringify(token);
-      const { mode } = resolveQuickstartContext(source);
+      const { mode, event } = resolveQuickstartContext(source);
       if (mode === "conversion") {
+        const [startEvent, endEvent] = resolveFunnelPair(event);
+        const startJson = JSON.stringify(startEvent);
+        const endJson = JSON.stringify(endEvent);
         const conversionCurlBody = JSON.stringify({
           endpoint: "sendEvents",
           payload: {
             token,
             events: [
-              { eventName: "checkout_started", userId: "user-1" },
-              { eventName: "checkout_completed", userId: "user-1" },
+              { eventName: startEvent, userId: "user-1" },
+              { eventName: endEvent, userId: "user-1" },
             ],
           },
         }).replaceAll("'", "'\\''");
         return {
-          ts: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\n// Track paired funnel events with the same userId for automatic conversion-drop alerts:\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "checkout_started",\n});\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "checkout_completed",\n});`,
-          nextjs: `// npm i anomalisa — app/api/checkout/route.ts\nimport { NextResponse, after } from "next/server";\nimport { sendEvent } from "anomalisa";\n\nexport const POST = async (req: Request) => {\n  const { userId, step } = await req.json();\n  after(() =>\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: step === "completed" ? "checkout_completed" : "checkout_started",\n    }).catch(() => {}),\n  );\n  return NextResponse.json({ ok: true });\n};`,
-          edge: `// npm i anomalisa\nimport { Hono } from "hono";\nimport { sendEvent } from "anomalisa";\n\nconst app = new Hono();\n\napp.post("/api/checkout", async (c) => {\n  const { userId, step } = await c.req.json();\n  c.executionCtx.waitUntil(\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: step === "completed" ? "checkout_completed" : "checkout_started",\n    }).catch(() => {}),\n  );\n  return c.json({ ok: true });\n});\n\nexport default app;`,
-          batching: `// npm i anomalisa\nimport { createEventBatcher, sendEvents } from "anomalisa";\n\nconst batcher = createEventBatcher({\n  token: ${tokenJson},\n  flushIntervalMs: 10_000,\n});\n\nbatcher.record("checkout_started", "user-1");\nbatcher.record("checkout_completed", "user-1");\nawait batcher.flush();\n\n// Or send paired funnel events in one batch:\nawait sendEvents({\n  token: ${tokenJson},\n  events: [\n    { eventName: "checkout_started", userId: "user-1", count: 1 },\n    { eventName: "checkout_completed", userId: "user-1", count: 1 },\n  ],\n});`,
+          ts: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\n// Track paired funnel events with the same userId for automatic conversion-drop alerts:\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: ${startJson},\n});\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: ${endJson},\n});`,
+          nextjs: `// npm i anomalisa — app/api/checkout/route.ts\nimport { NextResponse, after } from "next/server";\nimport { sendEvent } from "anomalisa";\n\nexport const POST = async (req: Request) => {\n  const { userId, step } = await req.json();\n  after(() =>\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: step === "completed" ? ${endJson} : ${startJson},\n    }).catch(() => {}),\n  );\n  return NextResponse.json({ ok: true });\n};`,
+          edge: `// npm i anomalisa\nimport { Hono } from "hono";\nimport { sendEvent } from "anomalisa";\n\nconst app = new Hono();\n\napp.post("/api/checkout", async (c) => {\n  const { userId, step } = await c.req.json();\n  c.executionCtx.waitUntil(\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: step === "completed" ? ${endJson} : ${startJson},\n    }).catch(() => {}),\n  );\n  return c.json({ ok: true });\n});\n\nexport default app;`,
+          batching: `// npm i anomalisa\nimport { createEventBatcher, sendEvents } from "anomalisa";\n\nconst batcher = createEventBatcher({\n  token: ${tokenJson},\n  flushIntervalMs: 10_000,\n});\n\nbatcher.record(${startJson}, "user-1");\nbatcher.record(${endJson}, "user-1");\nawait batcher.flush();\n\n// Or send paired funnel events in one batch:\nawait sendEvents({\n  token: ${tokenJson},\n  events: [\n    { eventName: ${startJson}, userId: "user-1", count: 1 },\n    { eventName: ${endJson}, userId: "user-1", count: 1 },\n  ],\n});`,
           curl: `curl -X POST ${quickstartEndpointUrl()} \\\n  -H "Content-Type: application/json" \\\n  -d '${conversionCurlBody}'`,
         };
       }
+      if (mode === "userSpike") {
+        const eventName = event || "api_request";
+        const eventJson = JSON.stringify(eventName);
+        const userSpikeCurlBody = JSON.stringify({
+          endpoint: "sendEvent",
+          payload: { token, userId: "user-1", eventName },
+        }).replaceAll("'", "'\\''");
+        return {
+          ts: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\n// Pass userId on every event so Anomalisa detects per-user hourly spikes (3.5 sigma):\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: ${eventJson},\n});`,
+          nextjs: `// npm i anomalisa — app/api/events/route.ts\nimport { NextResponse, after } from "next/server";\nimport { sendEvent } from "anomalisa";\n\nexport const POST = async (req: Request) => {\n  const { userId } = await req.json();\n  after(() =>\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: ${eventJson},\n    }).catch(() => {}),\n  );\n  return NextResponse.json({ ok: true });\n};`,
+          edge: `// npm i anomalisa\nimport { Hono } from "hono";\nimport { sendEvent } from "anomalisa";\n\nconst app = new Hono();\n\napp.post("/api/events", async (c) => {\n  const { userId } = await c.req.json();\n  c.executionCtx.waitUntil(\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: ${eventJson},\n    }).catch(() => {}),\n  );\n  return c.json({ ok: true });\n});\n\nexport default app;`,
+          batching: `// npm i anomalisa\nimport { createEventBatcher, sendEvents } from "anomalisa";\n\nconst batcher = createEventBatcher({\n  token: ${tokenJson},\n  flushIntervalMs: 10_000,\n});\n\n// Include userId to coalesce counts per user and flag 3.5-sigma per-user spikes:\nbatcher.record(${eventJson}, "user-1");\nawait batcher.flush();\n\n// Or send a batch directly:\nawait sendEvents({\n  token: ${tokenJson},\n  events: [{ eventName: ${eventJson}, userId: "user-1", count: 1 }],\n});`,
+          curl: `curl -X POST ${quickstartEndpointUrl()} \\\n  -H "Content-Type: application/json" \\\n  -d '${userSpikeCurlBody}'`,
+        };
+      }
+      const countsPayload = event
+        ? { token, userId: "user-1", eventName: event }
+        : { token, userId: "user-1", eventName: "signup" };
+      const eventJson = JSON.stringify(countsPayload.eventName);
       const curlBody = JSON.stringify({
         endpoint: "sendEvent",
-        payload: { token, userId: "user-1", eventName: "signup" },
+        payload: countsPayload,
       }).replaceAll("'", "'\\''");
       return {
-        ts: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: "signup",\n});`,
-        nextjs: `// npm i anomalisa — app/api/signup/route.ts\nimport { NextResponse, after } from "next/server";\nimport { sendEvent } from "anomalisa";\n\nexport const POST = async (req: Request) => {\n  const { userId } = await req.json();\n  after(() =>\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: "signup",\n    }).catch(() => {}),\n  );\n  return NextResponse.json({ ok: true });\n};`,
-        edge: `// npm i anomalisa\nimport { Hono } from "hono";\nimport { sendEvent } from "anomalisa";\n\nconst app = new Hono();\n\napp.post("/api/signup", (c) => {\n  c.executionCtx.waitUntil(\n    sendEvent({\n      token: ${tokenJson},\n      userId: c.req.header("cf-ray") ?? "anon",\n      eventName: "signup",\n    }).catch(() => {}),\n  );\n  return c.json({ ok: true });\n});\n\nexport default app;`,
-        batching: `// npm i anomalisa\nimport { createEventBatcher, sendEvents } from "anomalisa";\n\nconst batcher = createEventBatcher({\n  token: ${tokenJson},\n  flushIntervalMs: 10_000,\n});\n\nbatcher.record("signup", "user-1");\nawait batcher.flush();\n\n// Or send a batch directly:\nawait sendEvents({\n  token: ${tokenJson},\n  events: [{ eventName: "signup", userId: "user-1", count: 1 }],\n});`,
+        ts: `// npm i anomalisa\nimport { sendEvent } from "anomalisa";\n\nawait sendEvent({\n  token: ${tokenJson},\n  userId: "user-1",\n  eventName: ${eventJson},\n});`,
+        nextjs: `// npm i anomalisa — app/api/signup/route.ts\nimport { NextResponse, after } from "next/server";\nimport { sendEvent } from "anomalisa";\n\nexport const POST = async (req: Request) => {\n  const { userId } = await req.json();\n  after(() =>\n    sendEvent({\n      token: ${tokenJson},\n      userId,\n      eventName: ${eventJson},\n    }).catch(() => {}),\n  );\n  return NextResponse.json({ ok: true });\n};`,
+        edge: `// npm i anomalisa\nimport { Hono } from "hono";\nimport { sendEvent } from "anomalisa";\n\nconst app = new Hono();\n\napp.post("/api/signup", (c) => {\n  c.executionCtx.waitUntil(\n    sendEvent({\n      token: ${tokenJson},\n      userId: c.req.header("cf-ray") ?? "anon",\n      eventName: ${eventJson},\n    }).catch(() => {}),\n  );\n  return c.json({ ok: true });\n});\n\nexport default app;`,
+        batching: `// npm i anomalisa\nimport { createEventBatcher, sendEvents } from "anomalisa";\n\nconst batcher = createEventBatcher({\n  token: ${tokenJson},\n  flushIntervalMs: 10_000,\n});\n\nbatcher.record(${eventJson}, "user-1");\nawait batcher.flush();\n\n// Or send a batch directly:\nawait sendEvents({\n  token: ${tokenJson},\n  events: [{ eventName: ${eventJson}, userId: "user-1", count: 1 }],\n});`,
         curl: `curl -X POST ${quickstartEndpointUrl()} \\\n  -H "Content-Type: application/json" \\\n  -d '${curlBody}'`,
       };
     };
@@ -984,7 +1030,7 @@
         : "Your account is already on Anomalisa Pro.";
     const urlParams = new URLSearchParams(window.location.search);
     const entrySourceStorageKey = "anomalisa_entry_source";
-    const entrySourceParams = ["from", "cta", "slug", "mode"];
+    const entrySourceParams = ["from", "cta", "slug", "mode", "event"];
     const loadEntrySource = () => {
       const fromUrl = {};
       entrySourceParams.forEach((key) => {
@@ -1381,10 +1427,10 @@
           <h2 id="create-project-heading">Create your first project</h2>
           <p class="muted" id="create-project-subtitle" style="margin-bottom:0.75rem">Create a project to get an API token and send your first event.</p>
           <form class="row" id="create-project-form">
-            <input id="project-name" placeholder="Project name" />
+            <input id="project-name" name="projectName" required placeholder="Project name" aria-describedby="create-msg" />
             <button class="btn-app" id="create-project" type="submit">Create</button>
           </form>
-          <p class="muted" id="create-msg"></p>
+          <p class="muted" id="create-msg" role="alert" aria-live="polite"></p>
         </div>
 
         <div class="section" id="projects-section">
@@ -1452,13 +1498,43 @@
       renderBillingCard();
       loadBillingStatus().then(() => renderBillingCard());
 
+      const projectNameInput = document.getElementById("project-name");
+      const createMsgEl = document.getElementById("create-msg");
+      const showProjectNameError = (message) => {
+        if (projectNameInput) {
+          projectNameInput.setAttribute("aria-invalid", "true");
+          projectNameInput.focus();
+        }
+        if (createMsgEl) {
+          createMsgEl.textContent = message;
+          createMsgEl.classList.add("field-error");
+        }
+      };
+      const clearProjectNameError = () => {
+        projectNameInput?.removeAttribute("aria-invalid");
+        if (createMsgEl) {
+          createMsgEl.textContent = "";
+          createMsgEl.classList.remove("field-error");
+        }
+      };
+      projectNameInput?.addEventListener("invalid", (e) => {
+        e.preventDefault();
+        showProjectNameError("Please enter a project name.");
+      });
+      projectNameInput?.addEventListener("input", () => {
+        if (projectNameInput.value.trim()) clearProjectNameError();
+      });
+
       document.getElementById("create-project").form.addEventListener(
         "submit",
         async (e) => {
           e.preventDefault();
-          const name = document.getElementById("project-name").value
-            .trim();
-          if (!name) return;
+          const name = projectNameInput.value.trim();
+          if (!name) {
+            showProjectNameError("Please enter a project name.");
+            return;
+          }
+          clearProjectNameError();
           const projectId = id();
           const token = crypto.randomUUID();
           try {
@@ -1644,6 +1720,8 @@
             : names.length === 0
             ? (quickstartContext.mode === "conversion"
               ? "Send paired funnel events with the same userId to start monitoring conversion drops:"
+              : quickstartContext.mode === "userSpike"
+              ? "Include userId on each event to start monitoring per-user spikes (3.5 sigma):"
               : "Send your first event to start building a baseline:")
             : "Use these pre-filled snippets to send events from your app:";
         }
@@ -1891,6 +1969,9 @@
               token: project.token,
               stack: activeQuickstartTab,
               mode: quickstartContext.mode,
+              ...(quickstartContext.event
+                ? { event: quickstartContext.event }
+                : {}),
             }),
           });
           const data = await res.json().catch(() => ({}));

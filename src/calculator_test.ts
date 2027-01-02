@@ -509,7 +509,45 @@ Deno.test("renderCalculatorPage includes userSpike mode, CSV upload/drop, and pr
   assertStringIncludes(html, 'id="copy-sdk-snippet"');
   assertStringIncludes(html, 'id="copy-cli-snippet"');
   assertStringIncludes(html, "npx anomalisa check");
+  assertStringIncludes(html, "npx anomalisa check --user-spike ");
   assertStringIncludes(html, "sendEvent");
   assertStringIncludes(html, "createClient");
   assertStringIncludes(html, "calculator_snippet_copied");
+});
+
+Deno.test("calculator buildAppCtaHref forwards sanitized event name alongside mode and from", () => {
+  const html = renderCalculatorPage();
+  const helperMatch = html.match(/const buildAppCtaHref =[\s\S]*?;\n/);
+  assert(helperMatch, "Expected buildAppCtaHref helper");
+
+  const evalHref = new Function(
+    "state",
+    "cta",
+    `${helperMatch[0]}\nreturn buildAppCtaHref(cta);`,
+  );
+
+  assertEquals(
+    evalHref(
+      { mode: "userSpike", eventNames: { userSpike: "  api_request\n" } },
+      "inline-app",
+    ),
+    "/app?from=calculator&mode=userSpike&cta=inline-app&event=api_request",
+  );
+  assertEquals(
+    evalHref(
+      {
+        mode: "conversion",
+        eventNames: { conversion: "signup_started -> signup_completed" },
+      },
+      "bottom-app",
+    ),
+    "/app?from=calculator&mode=conversion&cta=bottom-app&event=signup_started%20-%3E%20signup_completed",
+  );
+  assertEquals(
+    evalHref(
+      { mode: "counts", eventNames: { counts: "   " } },
+      "nav",
+    ),
+    "/app?from=calculator&mode=counts&cta=nav",
+  );
 });

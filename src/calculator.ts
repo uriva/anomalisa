@@ -4,6 +4,7 @@ import { siteOrigin } from "./guides.ts";
 import {
   analyzeConversionDrop,
   analyzeEventCounts,
+  analyzeUserSpikes,
   conversionDropZThreshold,
   maxOverdispersionPhi,
   minAbsDrop,
@@ -11,11 +12,13 @@ import {
   minColdStartCount,
   minDataPoints,
   minDayUsers,
+  minLowMeanUserSpikeCount,
   minPercentageDropMean,
   minPercentageDropZScore,
   minPercentageSpikeMean,
   minPercentageSpikeZScore,
   minRelDrop,
+  minUserSpikeCount,
   naiveZThreshold,
   parseConversionRows,
   parseEventCounts,
@@ -23,12 +26,14 @@ import {
   poissonPThreshold,
   statsDecay,
   sustainedDayDropMargin,
+  userSpikeZScoreThreshold,
   zScoreThreshold,
 } from "./stats.ts";
 
 export {
   analyzeConversionDrop,
   analyzeEventCounts,
+  analyzeUserSpikes,
   parseConversionRows,
   parseEventCounts,
 };
@@ -39,6 +44,9 @@ export type {
   CountPointEvaluation,
   CountRule,
   CountVerdict,
+  UserSpikeAnalysis,
+  UserSpikePointEvaluation,
+  UserSpikeRule,
 } from "./stats.ts";
 
 export const calculatorUrl = `${siteOrigin}/calculator`;
@@ -83,6 +91,27 @@ export const countPresets: CountPreset[] = [
     eventName: "signup_completed",
     data:
       "38, 54, 42, 61, 47, 35, 58, 44, 52, 39, 63, 48, 41, 55, 46, 37, 59, 51",
+  },
+];
+
+export const userSpikePresets: CountPreset[] = [
+  {
+    id: "retry-storm",
+    label: "Retry-loop bot storm",
+    eventName: "api_request",
+    data: "4, 5, 3, 6, 4, 5, 4, 3, 5, 4, 6, 4, 5, 3, 4, 5, 4, 48",
+  },
+  {
+    id: "api-scraper",
+    label: "API scraper burst",
+    eventName: "search_query",
+    data: "12, 14, 11, 15, 13, 12, 14, 11, 13, 15, 12, 14, 13, 11, 14, 12, 13, 85",
+  },
+  {
+    id: "normal-power-user",
+    label: "Normal power-user variance",
+    eventName: "document_saved",
+    data: "6, 9, 5, 11, 8, 7, 10, 6, 12, 8, 9, 7, 11, 8, 10, 6, 9, 11",
   },
 ];
 
@@ -473,6 +502,146 @@ const calculatorStyles = `
       line-height: 1.55;
       resize: vertical;
       min-height: 92px;
+    }
+
+    .drop-zone {
+      position: relative;
+      border-radius: var(--radius);
+      transition: box-shadow 0.15s ease;
+    }
+
+    .drop-zone.is-dragover textarea {
+      border-color: var(--accent-light);
+      box-shadow: 0 0 0 2px rgba(147, 197, 253, 0.25);
+    }
+
+    .upload-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .upload-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: var(--bg-subtle);
+      color: var(--text);
+      border: 1px solid var(--border-hover);
+      border-radius: var(--radius);
+      padding: 0.35rem 0.7rem;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      cursor: pointer;
+    }
+
+    .upload-btn:hover {
+      background: var(--surface-hover);
+      border-color: #52525b;
+    }
+
+    .upload-hint {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .snippet-box {
+      padding: 1.25rem;
+      border-top: 1px solid var(--border);
+      background: var(--bg-subtle);
+    }
+
+    .snippet-box h2 {
+      font-size: 0.96rem;
+      color: #fff;
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+    }
+
+    .event-name-row {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      margin: 0.75rem 0 0.9rem;
+    }
+
+    .event-name-row label {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .event-name-input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border-hover);
+      border-radius: var(--radius);
+      padding: 0.4rem 0.65rem;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      min-width: 220px;
+    }
+
+    .snippet-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.85rem;
+    }
+
+    .snippet-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .snippet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+
+    .copy-snippet-btn {
+      background: var(--bg-subtle);
+      color: var(--text);
+      border: 1px solid var(--border-hover);
+      border-radius: 4px;
+      padding: 0.28rem 0.6rem;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      cursor: pointer;
+    }
+
+    .copy-snippet-btn:hover {
+      background: var(--surface-hover);
+      border-color: #52525b;
+    }
+
+    .copy-snippet-btn[data-copied="true"] {
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+
+    .snippet-code {
+      margin: 0;
+      padding: 0.8rem 0.9rem;
+      font-family: var(--mono);
+      font-size: 0.79rem;
+      line-height: 1.55;
+      color: #e4e4e7;
+      overflow-x: auto;
+      white-space: pre;
     }
 
     .controls-grid {
@@ -907,6 +1076,8 @@ const calculatorStyles = `
       .preset-btn,
       .share-btn,
       .window-btn,
+      .upload-btn,
+      .copy-snippet-btn,
       .btn {
         min-height: 44px;
       }
@@ -925,11 +1096,15 @@ const clientScript = () =>
   (() => {
     const COUNT_PRESETS = ${JSON.stringify(countPresets)};
     const CONVERSION_PRESETS = ${JSON.stringify(conversionPresets)};
+    const USER_SPIKE_PRESETS = ${JSON.stringify(userSpikePresets)};
 
     const STATS_DECAY = ${statsDecay};
     const MIN_DATA_POINTS = ${minDataPoints};
     const MIN_COLD_START = ${minColdStartCount};
     const Z_THRESH = ${zScoreThreshold};
+    const USER_SPIKE_Z_THRESH = ${userSpikeZScoreThreshold};
+    const MIN_USER_SPIKE_COUNT = ${minUserSpikeCount};
+    const MIN_LOW_MEAN_USER_SPIKE = ${minLowMeanUserSpikeCount};
     const PCT_THRESH = ${percentageThreshold};
     const MIN_ABS_DIFF = ${minAbsoluteDiff};
     const MIN_DROP_MEAN = ${minPercentageDropMean};
@@ -1098,6 +1273,62 @@ const clientScript = () =>
       };
     };
 
+    const evaluateUserSpikes = (values) => {
+      const { points } = values.reduce(
+        (acc, value, index) => {
+          const s = acc.state;
+          const sd = welfordSd(s);
+          const zScore = s.n < 2
+            ? 0
+            : sd > 0
+            ? (value - s.mean) / sd
+            : value === s.mean
+            ? 0
+            : value > s.mean
+            ? Infinity
+            : -Infinity;
+          const dir = value >= s.mean ? "spike" : "drop";
+          const decision = s.n < MIN_DATA_POINTS
+            ? { verdict: "normal", rule: "warmup" }
+            : value < MIN_USER_SPIKE_COUNT || (s.mean > 0 && s.mean < 1 && value < MIN_LOW_MEAN_USER_SPIKE)
+            ? { verdict: "normal", rule: "normal" }
+            : Math.abs(zScore) > USER_SPIKE_Z_THRESH
+            ? { verdict: dir, rule: "userSpike (3.5 sigma)" }
+            : { verdict: "normal", rule: "normal" };
+          return {
+            state: updateWelford(s, value),
+            points: [
+              ...acc.points,
+              {
+                index,
+                value,
+                baselineN: s.n,
+                baselineMean: s.mean,
+                baselineStdDev: sd,
+                zScore,
+                verdict: decision.verdict,
+                rule: decision.rule,
+              },
+            ],
+          };
+        },
+        { state: { mean: 0, m2: 0, n: 0 }, points: [] },
+      );
+      const latest = points[points.length - 1];
+      return {
+        values,
+        points,
+        flaggedIndices: points.filter((p) => p.verdict !== "normal").map((p) => p.index),
+        latest: latest.value,
+        baselineN: latest.baselineN,
+        baselineMean: latest.baselineMean,
+        baselineStdDev: latest.baselineStdDev,
+        zScore: latest.zScore,
+        verdict: latest.verdict,
+        rule: latest.rule,
+      };
+    };
+
     const parseConversion = (raw) =>
       raw.split(/\\r?\\n/).reduce((acc, line) => {
         const trimmed = line.trim();
@@ -1171,15 +1402,23 @@ const clientScript = () =>
       mode: "counts",
       countPreset: COUNT_PRESETS[0].id,
       convPreset: CONVERSION_PRESETS[0].id,
+      userSpikePreset: USER_SPIKE_PRESETS[0].id,
       repeatMultiplier: CONVERSION_PRESETS[0].repeatMultiplier,
       recentWindowDays: CONVERSION_PRESETS[0].recentWindowDays,
+      eventNames: {
+        counts: COUNT_PRESETS[0].eventName,
+        conversion: CONVERSION_PRESETS[0].funnelName,
+        userSpike: USER_SPIKE_PRESETS[0].eventName,
+      },
     };
 
     const els = {
       tabCounts: document.getElementById("tab-counts"),
       tabConv: document.getElementById("tab-conversion"),
+      tabUserSpike: document.getElementById("tab-user-spike"),
       panelCounts: document.getElementById("panel-counts"),
       panelConv: document.getElementById("panel-conversion"),
+      panelUserSpike: document.getElementById("panel-user-spike"),
       countInput: document.getElementById("count-input"),
       countError: document.getElementById("count-error"),
       countOutput: document.getElementById("count-output"),
@@ -1199,6 +1438,20 @@ const clientScript = () =>
       convYAxis: document.getElementById("conv-y-axis"),
       convXAxis: document.getElementById("conv-x-axis"),
       convBreakdown: document.getElementById("conv-breakdown"),
+      userSpikeInput: document.getElementById("user-spike-input"),
+      userSpikeError: document.getElementById("user-spike-error"),
+      userSpikeOutput: document.getElementById("user-spike-output"),
+      userSpikeVerdict: document.getElementById("user-spike-verdict"),
+      userSpikeStats: document.getElementById("user-spike-stats"),
+      userSpikeSvg: document.getElementById("user-spike-svg"),
+      userSpikeYAxis: document.getElementById("user-spike-y-axis"),
+      userSpikeXAxis: document.getElementById("user-spike-x-axis"),
+      userSpikeBreakdown: document.getElementById("user-spike-breakdown"),
+      eventNameInput: document.getElementById("calc-event-name"),
+      sdkSnippet: document.getElementById("calc-sdk-snippet"),
+      cliSnippet: document.getElementById("calc-cli-snippet"),
+      copySdkBtn: document.getElementById("copy-sdk-snippet"),
+      copyCliBtn: document.getElementById("copy-cli-snippet"),
       shareBtn: document.getElementById("share-link-btn"),
     };
 
@@ -1344,6 +1597,7 @@ const clientScript = () =>
       ].map((item) => "<li>" + item + "</li>").join("");
 
       if (shouldTrack) trackRun("counts", r.verdict, r.values.length);
+      renderSnippets();
     };
 
     const renderConversion = (shouldTrack) => {
@@ -1428,6 +1682,135 @@ const clientScript = () =>
       ].map((item) => "<li>" + item + "</li>").join("");
 
       if (shouldTrack) trackRun("conversion", r.adjustedAlert ? "alert" : falseAlarmPrevented ? "false_alarm_prevented" : "quiet", r.rows.length);
+      renderSnippets();
+    };
+
+    const renderUserSpike = (shouldTrack) => {
+      const values = parseCounts(els.userSpikeInput.value);
+      if (values.length < 2) {
+        els.userSpikeError.hidden = false;
+        els.userSpikeOutput.hidden = true;
+        renderSnippets();
+        return;
+      }
+      els.userSpikeError.hidden = true;
+      els.userSpikeOutput.hidden = false;
+      const r = evaluateUserSpikes(values);
+      const isAlert = r.verdict !== "normal";
+      const verdictTitle = r.verdict === "spike"
+        ? "Per-user spike detected"
+        : r.verdict === "drop"
+        ? "Per-user anomaly detected"
+        : r.flaggedIndices.length > 0
+        ? "Latest hour normal (" + r.flaggedIndices.length + " earlier spike flagged)"
+        : "Normal per-user activity";
+      const badgeLabel = isAlert ? "User spike" : "Normal";
+      const subText = r.rule === "warmup"
+        ? "Warm-up phase: fewer than 3 baseline hours collected (minDataPoints = 3)."
+        : isAlert
+        ? "Triggered userSpike (3.5 sigma) on latest hourly max-per-user count (" + r.latest + " vs " + r.baselineMean.toFixed(1) + " expected)."
+        : "Latest max-per-user count (" + r.latest + ") sits inside Anomalisa's 3.5 sigma per-user envelope.";
+
+      els.userSpikeVerdict.className = "verdict-card " + (isAlert ? "is-alert" : "is-normal");
+      els.userSpikeVerdict.innerHTML =
+        '<div><div class="verdict-title"><span>' + esc(verdictTitle) + '</span><span class="verdict-badge ' + (isAlert ? "alert" : "normal") + '">' + esc(badgeLabel) + '</span></div>' +
+        '<div class="verdict-sub">' + esc(subText) + "</div></div>" +
+        '<div class="mono" style="font-size:0.8rem;color:var(--text-muted);">Rule: ' + esc(r.rule) + "</div>";
+
+      const threshold = r.baselineMean + USER_SPIKE_Z_THRESH * r.baselineStdDev;
+      els.userSpikeStats.innerHTML = [
+        ["Baseline mean", r.baselineMean.toFixed(2), ""],
+        ["Welford std dev", r.baselineStdDev.toFixed(2), ""],
+        ["3.5 sigma ceiling", threshold.toFixed(1), ""],
+        ["Z-score", fmtZ(r.zScore), isAlert ? "alert" : "normal"],
+      ].map(([label, val, cls]) =>
+        '<div class="stat-tile"><div class="stat-label">' + esc(label) + '</div><div class="stat-value ' + cls + '">' + esc(val) + "</div></div>"
+      ).join("");
+
+      const yMax = Math.max(10, Math.ceil(Math.max(...r.values, threshold, r.baselineMean + r.baselineStdDev) * 1.15));
+      const labels = r.values.map((_, i) => (i === r.values.length - 1 ? "now" : "-" + (r.values.length - 1 - i) + "h"));
+      renderBarChart({
+        svg: els.userSpikeSvg,
+        yAxisEl: els.userSpikeYAxis,
+        xAxisEl: els.userSpikeXAxis,
+        values: r.values,
+        labels,
+        yMax,
+        yUnit: "",
+        bandLow: Math.max(0, r.baselineMean - r.baselineStdDev),
+        bandHigh: r.baselineMean + r.baselineStdDev,
+        meanLine: r.baselineMean,
+        threshLine: r.baselineN >= MIN_DATA_POINTS ? threshold : null,
+        flaggedSet: new Set(r.flaggedIndices),
+        okRecentStart: isAlert ? r.values.length : r.values.length - 1,
+        ariaLabel: "Per-user max hourly count chart showing " + r.values.length + " hourly points with verdict " + r.verdict,
+      });
+
+      els.userSpikeBreakdown.innerHTML = [
+        "Decaying Welford baseline (<code>decay = 0.98</code>) on hourly max-per-user counts across " + r.baselineN.toFixed(1) + " effective prior hours: <code>mean = " + r.baselineMean.toFixed(2) + "</code>, <code>stdDev = " + r.baselineStdDev.toFixed(2) + "</code>.",
+        "Guards: requires <code>n >= 3</code> baseline hours, <code>count >= 3</code>, and <code>count >= 5</code> when <code>0 < mean < 1</code>.",
+        "Latest max-per-user count <code>" + r.latest + "</code> has <code>z = " + fmtZ(r.zScore) + "</code> against the <code>3.5 sigma</code> threshold (<code>" + threshold.toFixed(1) + "</code>).",
+        "Flagged hours in series: " + (r.flaggedIndices.length > 0 ? "<code>" + r.flaggedIndices.map((idx) => labels[idx] + " (" + r.values[idx] + ")").join(", ") + "</code>" : "<code>none</code>") + ".",
+      ].map((item) => "<li>" + item + "</li>").join("");
+
+      if (shouldTrack) trackRun("userSpike", r.verdict, r.values.length);
+      renderSnippets();
+    };
+
+    const parseFunnelNames = (raw) => {
+      const parts = String(raw || "").split(/->|,/).map((s) => s.trim()).filter(Boolean);
+      return parts.length >= 2 ? [parts[0], parts[1]] : ["checkout_started", "checkout_completed"];
+    };
+
+    const renderSnippets = () => {
+      const rawName = (state.eventNames[state.mode] || "").trim();
+      if (state.mode === "conversion") {
+        const [startEvent, endEvent] = parseFunnelNames(rawName);
+        els.sdkSnippet.textContent =
+          'import { createClient, sendEvent } from "anomalisa";\\n\\n' +
+          'const client = createClient({ token: process.env.ANOMALISA_TOKEN });\\n\\n' +
+          '// Track paired funnel events with the same userId:\\n' +
+          'await client.sendEvent({ eventName: ' + JSON.stringify(startEvent) + ', userId: "user-123" });\\n' +
+          'await sendEvent({ token: process.env.ANOMALISA_TOKEN, eventName: ' + JSON.stringify(endEvent) + ', userId: "user-123" });';
+        const rows = parseConversion(els.convInput.value);
+        const csvArg = rows.map((r) => r.exposures + "," + r.conversions).join(";");
+        els.cliSnippet.textContent =
+          'npx anomalisa check --conversion --repeat-multiplier ' + state.repeatMultiplier.toFixed(1) +
+          ' --recent-days ' + state.recentWindowDays + ' ' + JSON.stringify(csvArg || "120,70;118,49;122,45");
+        return;
+      }
+      const eventName = rawName || (state.mode === "userSpike" ? "api_request" : "checkout_completed");
+      if (state.mode === "userSpike") {
+        els.sdkSnippet.textContent =
+          'import { createClient, sendEvent } from "anomalisa";\\n\\n' +
+          'const client = createClient({ token: process.env.ANOMALISA_TOKEN });\\n\\n' +
+          '// Include userId so Anomalisa tracks per-user hourly spikes (3.5 sigma):\\n' +
+          'await client.sendEvent({ eventName: ' + JSON.stringify(eventName) + ', userId: req.userId });\\n' +
+          '// Or call sendEvent directly:\\n' +
+          '// await sendEvent({ token: process.env.ANOMALISA_TOKEN, eventName: ' + JSON.stringify(eventName) + ', userId: req.userId });';
+        const vals = parseCounts(els.userSpikeInput.value);
+        els.cliSnippet.textContent =
+          'npx anomalisa check ' + JSON.stringify(vals.join(",") || "4,5,3,6,4,48");
+        return;
+      }
+      els.sdkSnippet.textContent =
+        'import { createClient, sendEvent } from "anomalisa";\\n\\n' +
+        'const client = createClient({ token: process.env.ANOMALISA_TOKEN });\\n\\n' +
+        'await client.sendEvent({ eventName: ' + JSON.stringify(eventName) + ' });\\n' +
+        '// Or call sendEvent directly:\\n' +
+        '// await sendEvent({ token: process.env.ANOMALISA_TOKEN, eventName: ' + JSON.stringify(eventName) + ' });';
+      const vals = parseCounts(els.countInput.value);
+      els.cliSnippet.textContent =
+        'npx anomalisa check ' + JSON.stringify(vals.join(",") || "46,51,44,53,4");
+    };
+
+    const normalizeMode = (raw) => {
+      const m = String(raw || "").trim().toLowerCase();
+      return m === "conversion"
+        ? "conversion"
+        : m === "userspike" || m === "user-spike" || m === "user_spike"
+        ? "userSpike"
+        : "counts";
     };
 
     const buildAppCtaHref = (cta) =>
@@ -1440,15 +1823,22 @@ const clientScript = () =>
     };
 
     const setMode = (mode, track) => {
-      state.mode = mode === "conversion" ? "conversion" : "counts";
+      state.mode = normalizeMode(mode);
       const isCounts = state.mode === "counts";
+      const isConv = state.mode === "conversion";
+      const isUserSpike = state.mode === "userSpike";
       els.tabCounts.setAttribute("aria-selected", String(isCounts));
-      els.tabConv.setAttribute("aria-selected", String(!isCounts));
+      els.tabConv.setAttribute("aria-selected", String(isConv));
+      els.tabUserSpike.setAttribute("aria-selected", String(isUserSpike));
       els.panelCounts.hidden = !isCounts;
-      els.panelConv.hidden = isCounts;
+      els.panelConv.hidden = !isConv;
+      els.panelUserSpike.hidden = !isUserSpike;
+      els.eventNameInput.value = state.eventNames[state.mode];
       syncAppCtaLinks();
       if (isCounts) renderCounts(false);
-      else renderConversion(false);
+      else if (isConv) renderConversion(false);
+      else renderUserSpike(false);
+      renderSnippets();
       if (track) window.posthog?.capture("calculator_mode_switched", { mode: state.mode });
     };
 
@@ -1457,11 +1847,15 @@ const clientScript = () =>
       params.set("mode", state.mode);
       if (state.mode === "counts") {
         params.set("data", els.countInput.value.trim());
+      } else if (state.mode === "userSpike") {
+        params.set("data", els.userSpikeInput.value.trim());
       } else {
         params.set("data", els.convInput.value.trim());
         params.set("repeat", String(state.repeatMultiplier));
         params.set("window", String(state.recentWindowDays));
       }
+      const evName = (state.eventNames[state.mode] || "").trim();
+      if (evName) params.set("event", evName);
       const url = new URL(window.location.href);
       url.search = params.toString();
       url.hash = "";
@@ -1482,12 +1876,15 @@ const clientScript = () =>
 
     els.tabCounts.addEventListener("click", () => setMode("counts", true));
     els.tabConv.addEventListener("click", () => setMode("conversion", true));
+    els.tabUserSpike.addEventListener("click", () => setMode("userSpike", true));
 
     document.querySelectorAll("[data-count-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const preset = COUNT_PRESETS.find((p) => p.id === btn.dataset.preset);
         if (!preset) return;
         state.countPreset = preset.id;
+        state.eventNames.counts = preset.eventName;
+        els.eventNameInput.value = preset.eventName;
         els.countInput.value = preset.data;
         updatePresetButtons("[data-count-preset]", preset.id);
         renderCounts(true);
@@ -1502,6 +1899,8 @@ const clientScript = () =>
         state.convPreset = preset.id;
         state.repeatMultiplier = preset.repeatMultiplier;
         state.recentWindowDays = preset.recentWindowDays;
+        state.eventNames.conversion = preset.funnelName;
+        els.eventNameInput.value = preset.funnelName;
         els.convInput.value = preset.data;
         els.convRepeat.value = String(preset.repeatMultiplier);
         els.convRepeatVal.textContent = preset.repeatMultiplier.toFixed(1) + "x";
@@ -1509,6 +1908,20 @@ const clientScript = () =>
         updatePresetButtons("[data-conv-preset]", preset.id);
         renderConversion(true);
         window.posthog?.capture("calculator_preset_loaded", { mode: "conversion", preset: preset.id });
+      });
+    });
+
+    document.querySelectorAll("[data-user-spike-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = USER_SPIKE_PRESETS.find((p) => p.id === btn.dataset.preset);
+        if (!preset) return;
+        state.userSpikePreset = preset.id;
+        state.eventNames.userSpike = preset.eventName;
+        els.eventNameInput.value = preset.eventName;
+        els.userSpikeInput.value = preset.data;
+        updatePresetButtons("[data-user-spike-preset]", preset.id);
+        renderUserSpike(true);
+        window.posthog?.capture("calculator_preset_loaded", { mode: "userSpike", preset: preset.id });
       });
     });
 
@@ -1521,6 +1934,82 @@ const clientScript = () =>
       updatePresetButtons("[data-conv-preset]", "");
       renderConversion(true);
     });
+
+    els.userSpikeInput.addEventListener("input", () => {
+      updatePresetButtons("[data-user-spike-preset]", "");
+      renderUserSpike(true);
+    });
+
+    els.eventNameInput.addEventListener("input", () => {
+      state.eventNames[state.mode] = els.eventNameInput.value;
+      renderSnippets();
+    });
+
+    const loadCsvFileIntoMode = async (file, mode) => {
+      if (!file) return;
+      const text = (await file.text()).trim();
+      if (!text) return;
+      const targetMode = normalizeMode(mode);
+      if (targetMode === "conversion") {
+        els.convInput.value = text;
+        updatePresetButtons("[data-conv-preset]", "");
+        renderConversion(true);
+      } else if (targetMode === "userSpike") {
+        els.userSpikeInput.value = text;
+        updatePresetButtons("[data-user-spike-preset]", "");
+        renderUserSpike(true);
+      } else {
+        els.countInput.value = text;
+        updatePresetButtons("[data-count-preset]", "");
+        renderCounts(true);
+      }
+      window.posthog?.capture("calculator_csv_uploaded", { mode: targetMode, bytes: file.size });
+    };
+
+    document.querySelectorAll(".csv-file-input").forEach((input) => {
+      input.addEventListener("change", async () => {
+        const file = input.files && input.files[0];
+        await loadCsvFileIntoMode(file, input.dataset.fileMode || state.mode);
+        input.value = "";
+      });
+    });
+
+    document.querySelectorAll("[data-dropzone]").forEach((zone) => {
+      zone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        zone.classList.add("is-dragover");
+      });
+      zone.addEventListener("dragleave", () => {
+        zone.classList.remove("is-dragover");
+      });
+      zone.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        zone.classList.remove("is-dragover");
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        await loadCsvFileIntoMode(file, zone.dataset.dropzone || state.mode);
+      });
+    });
+
+    const wireCopySnippet = (btn, codeEl, kind) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(codeEl.textContent || "");
+        } catch {
+          // Ignore clipboard restrictions in sandboxed frames.
+        }
+        btn.textContent = "Copied!";
+        btn.dataset.copied = "true";
+        window.posthog?.capture("calculator_snippet_copied", { mode: state.mode, kind });
+        clearTimeout(Number(btn.dataset.timer || 0));
+        btn.dataset.timer = String(setTimeout(() => {
+          btn.textContent = "Copy";
+          delete btn.dataset.copied;
+        }, 1600));
+      });
+    };
+
+    wireCopySnippet(els.copySdkBtn, els.sdkSnippet, "sdk");
+    wireCopySnippet(els.copyCliBtn, els.cliSnippet, "cli");
 
     els.convRepeat.addEventListener("input", () => {
       state.repeatMultiplier = Number(els.convRepeat.value);
@@ -1579,11 +2068,18 @@ const clientScript = () =>
 
     const rawQuery = window.location.search || (window.location.hash.startsWith("#?") ? window.location.hash.slice(1) : "");
     const params = new URLSearchParams(rawQuery);
-    const initialMode = params.get("mode") === "conversion" ? "conversion" : "counts";
+    const initialMode = normalizeMode(params.get("mode"));
     const initialData = params.get("data");
+    const initialEvent = params.get("event");
+    if (initialEvent) {
+      state.eventNames[initialMode] = initialEvent;
+    }
     if (initialMode === "counts" && initialData) {
       els.countInput.value = initialData;
       updatePresetButtons("[data-count-preset]", "");
+    } else if (initialMode === "userSpike" && initialData) {
+      els.userSpikeInput.value = initialData;
+      updatePresetButtons("[data-user-spike-preset]", "");
     } else if (initialMode === "conversion") {
       if (initialData) {
         els.convInput.value = initialData;
@@ -1606,7 +2102,8 @@ const clientScript = () =>
 
     window.addEventListener("resize", () => {
       if (state.mode === "counts") renderCounts(false);
-      else renderConversion(false);
+      else if (state.mode === "conversion") renderConversion(false);
+      else renderUserSpike(false);
     });
   })();
   </script>`;
@@ -1669,6 +2166,18 @@ const renderConversionPresetButtons = () =>
     .map(
       (preset, idx) =>
         `<button type="button" class="preset-btn" data-conv-preset="true" data-preset="${
+          escapeHtml(preset.id)
+        }" aria-pressed="${idx === 0 ? "true" : "false"}">${
+          escapeHtml(preset.label)
+        }</button>`,
+    )
+    .join("\n          ");
+
+const renderUserSpikePresetButtons = () =>
+  userSpikePresets
+    .map(
+      (preset, idx) =>
+        `<button type="button" class="preset-btn" data-user-spike-preset="true" data-preset="${
           escapeHtml(preset.id)
         }" aria-pressed="${idx === 0 ? "true" : "false"}">${
           escapeHtml(preset.label)
@@ -1761,6 +2270,14 @@ export const renderCalculatorPage = (): string => {
             aria-selected="false"
             aria-controls="panel-conversion"
           >Conversion-Drop Significance</button>
+          <button
+            type="button"
+            id="tab-user-spike"
+            class="mode-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-user-spike"
+          >Per-User Spike / Abuse</button>
         </div>
         <button type="button" id="share-link-btn" class="share-btn">
           Copy shareable link
@@ -1777,9 +2294,18 @@ export const renderCalculatorPage = (): string => {
         <p class="input-hint">
           Paste comma-, space-, or newline-separated non-negative integers. The last number is evaluated against the decaying Welford baseline of prior hours.
         </p>
-        <textarea id="count-input" rows="3" spellcheck="false">${
+        <div class="upload-row">
+          <label class="upload-btn">
+            <span>Upload CSV / TXT</span>
+            <input type="file" class="csv-file-input" data-file-mode="counts" accept=".csv,.txt,text/csv,text/plain" hidden />
+          </label>
+          <span class="upload-hint">or drag and drop a .csv / .txt file onto the box</span>
+        </div>
+        <div class="drop-zone" data-dropzone="counts">
+          <textarea id="count-input" rows="3" spellcheck="false">${
     escapeHtml(countPresets[0].data)
   }</textarea>
+        </div>
 
         <div id="count-error" class="error-banner" hidden>
           Paste at least 2 non-negative numbers to compute a baseline and anomaly check.
@@ -1830,9 +2356,18 @@ export const renderCalculatorPage = (): string => {
         <p class="input-hint">
           One day per line, oldest first. Optional label column supported (for example <code>2026-12-01,120,60</code>).
         </p>
-        <textarea id="conv-input" rows="6" spellcheck="false">${
+        <div class="upload-row">
+          <label class="upload-btn">
+            <span>Upload CSV / TXT</span>
+            <input type="file" class="csv-file-input" data-file-mode="conversion" accept=".csv,.txt,text/csv,text/plain" hidden />
+          </label>
+          <span class="upload-hint">or drag and drop a .csv / .txt file onto the box</span>
+        </div>
+        <div class="drop-zone" data-dropzone="conversion">
+          <textarea id="conv-input" rows="6" spellcheck="false">${
     escapeHtml(conversionPresets[0].data)
   }</textarea>
+        </div>
 
         <div class="controls-grid">
           <div>
@@ -1893,6 +2428,97 @@ export const renderCalculatorPage = (): string => {
               <a href="/app?from=calculator&amp;mode=counts&amp;cta=inline-app" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
               <a href="/docs" class="btn btn-secondary" data-calc-cta="inline-docs">Read docs</a>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-user-spike" class="panel" role="tabpanel" aria-labelledby="tab-user-spike" hidden>
+        <div class="section-label">Presets</div>
+        <div class="presets-row">
+          ${renderUserSpikePresetButtons()}
+        </div>
+
+        <label class="input-label" for="user-spike-input">Hourly max-per-user event counts (oldest to latest)</label>
+        <p class="input-hint">
+          Paste comma-, space-, or newline-separated integers representing the highest single-user count each hour. Anomalisa flags per-user abuse or retry storms above 3.5 sigma.
+        </p>
+        <div class="upload-row">
+          <label class="upload-btn">
+            <span>Upload CSV / TXT</span>
+            <input type="file" class="csv-file-input" data-file-mode="userSpike" accept=".csv,.txt,text/csv,text/plain" hidden />
+          </label>
+          <span class="upload-hint">or drag and drop a .csv / .txt file onto the box</span>
+        </div>
+        <div class="drop-zone" data-dropzone="userSpike">
+          <textarea id="user-spike-input" rows="3" spellcheck="false">${
+    escapeHtml(userSpikePresets[0].data)
+  }</textarea>
+        </div>
+
+        <div id="user-spike-error" class="error-banner" hidden>
+          Paste at least 2 non-negative numbers to compute a per-user baseline and spike check.
+        </div>
+
+        <div id="user-spike-output">
+          <div id="user-spike-verdict" class="verdict-card" aria-live="polite"></div>
+          <div id="user-spike-stats" class="stats-grid"></div>
+
+          <div class="chart-box">
+            <div class="chart-stage">
+              <div id="user-spike-y-axis" class="y-axis" aria-hidden="true"></div>
+              <div class="svg-col">
+                <svg id="user-spike-svg" class="chart-svg" viewBox="0 0 640 164" role="img"></svg>
+                <div id="user-spike-x-axis" class="x-axis" aria-hidden="true"></div>
+              </div>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="swatch swatch-band"></span><span>Baseline band (mean +/- 1 std dev)</span></span>
+              <span class="legend-item"><span class="swatch swatch-thresh"></span><span>3.5 sigma alert threshold</span></span>
+              <span class="legend-item"><span class="swatch swatch-anomaly"></span><span>Flagged per-user spike</span></span>
+              <span class="legend-item"><span class="swatch swatch-ok"></span><span>Normal latest hour</span></span>
+            </div>
+          </div>
+
+          <div class="breakdown-box">
+            <h2>Math breakdown (per-user Welford 3.5 sigma)</h2>
+            <ul id="user-spike-breakdown" class="breakdown-list"></ul>
+          </div>
+
+          <div class="inline-cta">
+            <p><strong>Automate this check on your live event stream</strong>, free for 100,000 events/month.</p>
+            <div class="cta-actions">
+              <a href="/app?from=calculator&amp;mode=counts&amp;cta=inline-app" class="btn btn-primary" data-calc-cta="inline-app" data-calc-app-cta="true">Open dashboard</a>
+              <a href="/docs" class="btn btn-secondary" data-calc-cta="inline-docs">Read docs</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="snippet-box">
+        <h2>Copyable SDK &amp; CLI snippets</h2>
+        <p class="input-hint" style="margin-bottom:0;">
+          Pre-filled with your active event name and pasted series. Copy into your app or CI pipeline.
+        </p>
+        <div class="event-name-row">
+          <label for="calc-event-name">Event / funnel name:</label>
+          <input id="calc-event-name" class="event-name-input" type="text" value="${
+    escapeHtml(countPresets[0].eventName)
+  }" spellcheck="false" />
+        </div>
+        <div class="snippet-grid">
+          <div class="snippet-card">
+            <div class="snippet-head">
+              <span>TypeScript SDK (sendEvent / createClient)</span>
+              <button type="button" id="copy-sdk-snippet" class="copy-snippet-btn">Copy</button>
+            </div>
+            <pre id="calc-sdk-snippet" class="snippet-code"></pre>
+          </div>
+          <div class="snippet-card">
+            <div class="snippet-head">
+              <span>CLI one-liner (npx anomalisa check)</span>
+              <button type="button" id="copy-cli-snippet" class="copy-snippet-btn">Copy</button>
+            </div>
+            <pre id="calc-cli-snippet" class="snippet-code"></pre>
           </div>
         </div>
       </div>
